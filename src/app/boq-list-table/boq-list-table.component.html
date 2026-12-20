@@ -1,3 +1,20 @@
+<div class="res-grid-host" [class.collapsed]="!expanded">
+  <div class="res-grid-head" (click)="toggleExpanded()" [title]="expanded ? 'Collapse resources' : 'Expand resources'">
+    <i class="fa-solid res-chevron" [ngClass]="expanded ? 'fa-chevron-down' : 'fa-chevron-right'"></i>
+    <span class="res-grid-title">Resources <span class="res-grid-count">{{ limit | number }}</span></span>
+    <span class="res-grid-total" *ngIf="limit > 0">Final Net Amount <b>{{ finalTotalPrice | number: '1.0-0' }}</b></span>
+    <span class="res-grid-spacer"></span>
+    <button type="button" class="btn btn-link btn-sm grid-reset" *ngIf="expanded && limit > 0"
+            (click)="$event.stopPropagation(); resetResColumns()" title="Restore the default column order, widths and frozen columns">
+      <i class="fa-solid fa-rotate-left"></i> Reset columns
+    </button>
+    <button type="button" class="btn btn-sm res-toggle" (click)="$event.stopPropagation(); toggleExpanded()">
+      <i class="fa-solid" [ngClass]="expanded ? 'fa-compress' : 'fa-expand'"></i> {{ expanded ? 'Collapse' : 'Expand' }}
+    </button>
+  </div>
+
+<div class="res-grid-body" [hidden]="!expanded">
+
 <app-scroll-container
   [more]="hasMore()"
   [scrollOffset]="2500"
@@ -6,147 +23,85 @@
   [class.full]="full"
   [class.part]="!full"
 >
-  <mat-table [dataSource]="dataSource" *ngIf="dataSource?.filteredData.length > 0">
-    <ng-container matColumnDef="select">
-      <mat-header-cell *matHeaderCellDef>
-        <input class="form-check-input" style="cursor: pointer;" [checked]="allChecked" type="checkbox" (change)="checkAll($event)">
+  <mat-table [dataSource]="dataSource" *ngIf="dataSource?.filteredData.length > 0" class="res-grid" [style.min-width.px]="resTableWidth">
+
+    <ng-container *ngFor="let col of resColumns; let ci = index; trackBy: trackResCol"
+                  [matColumnDef]="col.key" [sticky]="col.key === 'select' || !!col.frozen">
+
+      <mat-header-cell *matHeaderCellDef
+          [style.flex]="resFlex(col)"
+          [class.num]="col.numeric"
+          [class.frozen-last]="col.key === lastFrozenResKey"
+          [class.col-drag-over]="resDragOverIndex === ci && resDragColIndex !== ci"
+          [class.col-dragging]="resDragColIndex === ci"
+          [attr.draggable]="col.key !== 'select' ? 'true' : null"
+          (dragstart)="onResColDragStart($event, ci)"
+          (dragover)="onResColDragOver($event, ci)"
+          (drop)="onResColDrop($event, ci)"
+          (dragend)="onResColDragEnd()">
+        <ng-container *ngIf="col.key === 'select'; else resHeader">
+          <input class="form-check-input" style="cursor: pointer;" [checked]="allChecked" type="checkbox" (change)="checkAll($event)">
+        </ng-container>
+        <ng-template #resHeader>
+          <span class="th-label">{{ col.title }}<ng-container *ngIf="col.key === 'finalNetAmount'"> ({{finalTotalPrice | number: '1.0-0' }})</ng-container></span>
+          <button type="button" class="col-pin" [class.active]="col.frozen"
+                  [title]="col.frozen ? 'Unfreeze column' : 'Freeze column'"
+                  (mousedown)="$event.stopPropagation()" (click)="toggleResColumnFreeze(col, $event)">
+            <i class="fa-solid fa-thumbtack"></i>
+          </button>
+          <span class="col-resizer" title="Drag to resize · double-click to auto-fit" (mousedown)="onResColResizeStart($event, col)"
+                (click)="$event.stopPropagation()" (dblclick)="autoFitResColumn(col, $event)"></span>
+        </ng-template>
       </mat-header-cell>
-      <mat-cell *matCellDef="let item; let i = index">
-        <input class="form-check-input" style="cursor: pointer;" type="checkbox" [checked]="item.isSelected" (change)="OnBoqChecked($event , i)">
+
+      <mat-cell *matCellDef="let item; let i = index"
+          [style.flex]="resFlex(col)"
+          [class.num]="col.numeric"
+          [class.frozen-last]="col.key === lastFrozenResKey"
+          [class.res-desc-cell]="col.key === 'resDescription'"
+          [ngClass]="col.key === 'boqItem' ? getItemCssClass(item) : ''"
+          [ngSwitch]="col.key">
+        <input *ngSwitchCase="'select'" class="form-check-input" style="cursor: pointer;" type="checkbox" [checked]="item.isSelected" (change)="OnBoqChecked($event , i)">
+        <span *ngSwitchCase="'boqItem'" class="cell-text" [title]="item.boqItem || ''">{{ item.boqItem }}</span>
+        <ng-container *ngSwitchCase="'boqDiv'">{{ item.boqDiv }}</ng-container>
+        <ng-container *ngSwitchCase="'boqCtg'">{{ item.boqCtg }}</ng-container>
+        <span *ngSwitchCase="'resDescription'" class="cell-text" [title]="item.resDescription || ''">{{ item.resDescription }}</span>
+        <ng-container *ngSwitchCase="'boqUnitMesure'">{{ item.boqUnitMesure }}</ng-container>
+        <ng-container *ngSwitchCase="'boqBillQty'">{{ item.boqBillQty | number: '1.0-2' }}</ng-container>
+        <ng-container *ngSwitchCase="'boqQty'">{{ item.boqQty | number: '1.0-2' }}</ng-container>
+        <ng-container *ngSwitchCase="'boqScopeQty'">
+          {{ item.boqScopeQty | number: '1.0-2' }}
+          <a class="btn btn-link btn-icon" title="Edit" (click)="editQty(item)" *ngIf="item.isSelected"><i class="fa fa-edit"></i></a>
+        </ng-container>
+        <ng-container *ngSwitchCase="'boqUprice'">
+          {{ item.boqUprice | number: '1.0-2' }}
+          <a class="btn btn-link btn-icon" title="Edit" (click)="editUnitPrice(item)" *ngIf="item.boqInsertedFromVendan==1 || (item.boqVoSeq > 0 && item.isExternal)"><i class="fa fa-edit"></i></a>
+        </ng-container>
+        <ng-container *ngSwitchCase="'finalNetAmount'">{{ item.boqQty * item.boqUprice | number: '1.0-0' }}</ng-container>
+        <ng-container *ngSwitchCase="'totalUnitPrice'">{{ item.totalUnitPrice | number: '1.0-2' }}</ng-container>
+        <span *ngSwitchCase="'assignedPackage'" class="cell-text" [class.text-danger]="item.assignedPackage" [title]="item.assignedPackage || ''">{{ item.assignedPackage }}</span>
+        <span *ngSwitchCase="'boqWBS'" class="cell-text" [title]="item.boqWBS || ''">{{ item.boqWBS }}</span>
       </mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
 
-    <ng-container matColumnDef="boqItem">
-      <mat-header-cell *matHeaderCellDef >
-        BOQ
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item" [ngClass]="getItemCssClass(item)">
-       {{ item.boqItem }} 
-      </mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="resDescription" style="width: 200px;">
-      <mat-header-cell *matHeaderCellDef  style="width: 200px;">
-        Resource Description
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item" style="text-align: left;width: 200px;">
-       {{ item.resDescription }}
-      </mat-cell>
-      <mat-footer-cell *matFooterCellDef style="width: 200px;"></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="boqDiv" >
-      <mat-header-cell *matHeaderCellDef>
-        Div
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">{{ item.boqDiv }}</mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="boqCtg">
-      <mat-header-cell *matHeaderCellDef>
-        Type
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">{{ item.boqCtg }}</mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="boqUnitMesure">
-      <mat-header-cell *matHeaderCellDef>
-        Unit
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">{{ item.boqUnitMesure }}</mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="boqBillQty">
-      <mat-header-cell *matHeaderCellDef>
-        Bill Qty
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">{{ item.boqBillQty | number: '1.0-2' }}</mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="boqQty">
-      <mat-header-cell *matHeaderCellDef>
-        Final Qty
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">{{ item.boqQty | number: '1.0-2' }}</mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="boqScopeQty">
-      <mat-header-cell *matHeaderCellDef>
-        RFQ. Qty
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">{{ item.boqScopeQty | number: '1.0-2' }} 
-        <a class="btn btn-link p-2" title="Edit" (click)="editQty(item)" *ngIf="item.isSelected"><i class="fa fa-edit"></i></a>
-      </mat-cell>
-    <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="boqUprice">
-      <mat-header-cell *matHeaderCellDef>
-        Unit Price
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">{{ item.boqUprice | number: '1.0-2' }}
-        <a class="btn btn-link p-2" title="Edit" (click)="editUnitPrice(item)" *ngIf="item.boqInsertedFromVendan==1 || (item.boqVoSeq > 0 && item.isExternal)"><i class="fa fa-edit"></i></a>
-      </mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="finalNetAmount">
-      <mat-header-cell *matHeaderCellDef>
-        Final Net Amount ({{finalTotalPrice | number: '1.0-0' }})
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">{{item.boqQty * item.boqUprice | number: '1.0-0' }}</mat-cell>
-      <mat-footer-cell *matFooterCellDef >
-        <span class="fw-bolder" >{{finalTotalPrice | number: '1.0-0' }}</span>
+      <mat-footer-cell *matFooterCellDef
+          [style.flex]="resFlex(col)"
+          [class.num]="col.numeric"
+          [class.frozen-last]="col.key === lastFrozenResKey">
+        <span *ngIf="col.key === 'finalNetAmount'" class="fw-bolder">{{ finalTotalPrice | number: '1.0-0' }}</span>
+        <span *ngIf="col.key === 'boqItem'" class="footer-label">Total</span>
       </mat-footer-cell>
     </ng-container>
 
-    <ng-container matColumnDef="totalUnitPrice">
-      <mat-header-cell *matHeaderCellDef>
-        Total Unit Price
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">{{item.totalUnitPrice | number: '1.0-2' }}</mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="assignedPackage">
-      <mat-header-cell *matHeaderCellDef>
-        Assigned Package
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">
-        <span [ngClass]="item.assignedPackage != '' ? 'text-danger' : ''">{{item.assignedPackage}}</span>
-      </mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-
-    <ng-container matColumnDef="boqWBS" >
-      <mat-header-cell *matHeaderCellDef>
-        WBS
-      </mat-header-cell>
-      <mat-cell *matCellDef="let item">{{ item.boqWBS }}</mat-cell>
-      <mat-footer-cell *matFooterCellDef></mat-footer-cell>
-    </ng-container>
-    
-    <mat-header-row
-      *matHeaderRowDef="displayedColumns; sticky: true">
-    </mat-header-row>
-    <mat-footer-row *matFooterRowDef="displayedColumns">
-
-    </mat-footer-row>
+    <mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></mat-header-row>
     <mat-row *matRowDef="let row; columns: displayedColumns"></mat-row>
-    
+    <mat-footer-row *matFooterRowDef="displayedColumns; sticky: true"></mat-footer-row>
   </mat-table>
-  <div *ngIf="!dataSource || dataSource?.filteredData.length === 0" class="p-3 text-center">
+  <div *ngIf="!dataSource || dataSource?.filteredData.length === 0" class="p-3 text-center res-empty">
     <h5>No items selected</h5>
   </div>
-  <div *ngIf="dataSource?.filteredData.length > 0" class="p-3 text-center">
+</app-scroll-container>
+  <div *ngIf="dataSource?.filteredData.length > 0" class="res-legend">
     <label class="items-Inserted-Vd"> Items:Inserted from VD</label>&nbsp;<label class="vo-items-local"> Items:VO-Local</label>&nbsp; <label class="vo-items-external"> Items:VO-External</label>
   </div>
-</app-scroll-container>
-
+</div>
+</div>

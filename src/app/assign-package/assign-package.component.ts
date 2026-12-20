@@ -1,3 +1,4 @@
+import { NgZone } from '@angular/core';
 import { Component, ElementRef, OnInit, OnDestroy, QueryList, ViewChildren, ViewChild, AfterViewInit, ɵpatchComponentDefWithScope } from '@angular/core';
 import { Router } from '@angular/router';
 import { NgxSpinnerService } from 'ngx-spinner';
@@ -19,6 +20,31 @@ import { AssignPackageFilterComponent } from '../assign-package-filter/assign-pa
 
 // AH28032023.
 declare var $: any;
+
+/** Font (for canvas measuring) and horizontal padding+border of a rendered grid cell; fallbacks if not rendered yet. */
+export function gridBoxMetrics(el: Element | null, fallbackFont: string, fallbackPad: number): { font: string; pad: number } {
+  if (!el) return { font: fallbackFont, pad: fallbackPad };
+  const s = getComputedStyle(el);
+  const px = (v: string) => parseFloat(v) || 0;
+  return {
+    font: `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`,
+    pad: px(s.paddingLeft) + px(s.paddingRight) + px(s.borderLeftWidth) + px(s.borderRightWidth),
+  };
+}
+
+/** A movable / resizable / freezable column of the BOQ grid (originalBOQTable). */
+export interface BoqGridColumn {
+  key: string;
+  title: string;
+  width: number;
+  minWidth?: number;
+  numeric?: boolean;
+  noSort?: boolean;
+  frozen?: boolean;
+  fill?: boolean;       // takes the remaining width of the grid (no fixed width, not resizable/freezable)
+  autoFit?: boolean;    // width fitted to header + content whenever data is loaded
+  userSized?: boolean;  // resized by hand → keep the user's width instead of auto-fitting
+}
 
 @Component({
   
@@ -136,8 +162,434 @@ export class AssignPackageComponent implements OnDestroy, OnInit, AfterViewInit 
     private formBuilder: FormBuilder,
     private loginService: LoginService,
     private packageSupplierService: PackageSupplierService, 
+    private ngZone: NgZone,
     )
      {this.loginService.user.subscribe(x => this.user = x); }
+
+  // ===================== BOQ grid layout (column order / width / freeze) =====================
+  // Saved per browser in localStorage. Checkbox + info columns are always first and frozen
+  // (selectRow() relies on the checkbox being the first cell of the row).
+  readonly boqFixedColWidth = 32;
+  private readonly boqColsStorageKey = 'vd.assignPackage.boqColumns.v2';
+  private readonly boqDefaultColumns: BoqGridColumn[] = [
+    { key: 'rowNumber',    title: 'Row#',            width: 60,  numeric: true, autoFit: true },
+    { key: 'sectionO',     title: 'Div',             width: 46,  numeric: true, autoFit: true },
+    { key: 'boqRefNumber', title: 'SN',              width: 100, autoFit: true },
+    { key: 'itemO',        title: 'BOQ Ref',         width: 108, autoFit: true },
+    { key: 'descriptionO', title: 'BOQ Description', width: 220, minWidth: 220, fill: true },
+    { key: 'unitO',        title: 'Unit',            width: 50,  numeric: true, autoFit: true },
+    { key: 'billQtyO',     title: 'Bill Qty',        width: 82,  numeric: true, autoFit: true },
+    { key: 'qtyO',         title: 'Final Qty',       width: 82,  numeric: true, autoFit: true },
+    { key: 'scopeQtyO',    title: 'RFQ. Qty',        width: 82,  numeric: true, autoFit: true },
+    { key: 'edit',         title: '',                width: 34,  numeric: true, noSort: true },
+    { key: 'unitRateO',    title: 'Unit Price',      width: 86,  numeric: true, autoFit: true },
+    { key: 'total',        title: 'Final Total',     width: 118, numeric: true, autoFit: true },
+    { key: 'boqStatus',    title: 'Status',          width: 90,  autoFit: true },
+    { key: 'comments',     title: 'Comments',        width: 130, noSort: true },
+  ];
+  boqColumns: BoqGridColumn[] = this.loadBoqColumns();
+  boqColLeft: { [key: string]: number } = {};
+  boqTableWidth = 0;
+  boqDragColIndex = -1;
+  boqDragOverIndex = -1;
+  private boqSuppressHeaderClick = false;
+  @ViewChild('boqDescTip') boqDescTip: ElementRef<HTMLDivElement>;
+  private boqDescTipCleanup: (() => void) | null = null;
+
+  // loading overlays
+  resLoadingCount = 0;
+  private beginResLoading(): void { this.resLoadingCount++; }
+  private endResLoading(): void { this.resLoadingCount = Math.max(0, this.resLoadingCount - 1); }
+
+  private loadBoqColumns(): BoqGridColumn[] {
+    const defaults = this.boqDefaultColumns.map(c => ({ ...c }));
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.boqColsStorageKey) || 'null');
+      if (!Array.isArray(saved)) return defaults;
+      const result: BoqGridColumn[] = [];
+      saved.forEach((s: any) => {
+        const def = defaults.find(d => d.key === s?.key);
+        if (def && result.indexOf(def) < 0) {
+          if (!def.fill && typeof s.width === 'number' && s.width > 0) def.width = Math.max(def.minWidth || 30, Math.round(s.width));
+          def.frozen = !def.fill && !!s.frozen;
+          def.userSized = !def.fill && !!s.userSized;
+          result.push(def);
+        }
+      });
+      defaults.forEach(d => { if (result.indexOf(d) < 0) result.push(d); });
+      return this.partitionFrozen(result);
+    } catch {
+      return defaults;
+    }
+  }
+
+  private saveBoqColumns(): void {
+    try {
+      localStorage.setItem(this.boqColsStorageKey,
+        JSON.stringify(this.boqColumns.map(c => ({ key: c.key, width: c.width, frozen: !!c.frozen, userSized: !!c.userSized }))));
+    } catch { /* storage unavailable */ }
+  }
+
+  private partitionFrozen<T extends { frozen?: boolean }>(cols: T[]): T[] {
+    return [...cols.filter(c => c.frozen), ...cols.filter(c => !c.frozen)];
+  }
+
+  recalcBoqLayout(): void {
+    let left = this.boqFixedColWidth * 2;
+    const lefts: { [key: string]: number } = {};
+    this.boqColumns.forEach(c => { if (c.frozen) { lefts[c.key] = left; left += c.width; } });
+    this.boqColLeft = lefts;
+    // Every column gets an explicit width (fixed table layout): the fill column (BOQ Description)
+    // gets exactly the space left in the grid, never less than its minimum. So the table is as wide
+    // as the grid → no horizontal scrollbar unless the window is too narrow for the minimum widths.
+    const others = this.boqFixedColWidth * 2 + this.boqColumns.reduce((s, c) => s + (c.fill ? 0 : c.width), 0);
+    const fillMin = this.boqColumns.find(c => c.fill)?.minWidth || 220;
+    this.boqFillWidth = Math.max(fillMin, Math.floor((this.boqAvailWidth || 0) - others));
+    this.boqTableWidth = others + this.boqFillWidth;
+  }
+
+  /** inner width of the grid's scroll box (measured), and the resulting width of the fill column */
+  boqAvailWidth = 0;
+  boqFillWidth = 220;
+
+  // ---------- AutoFit (header + content), measured with a canvas so all pages count, not just the visible one ----------
+  private boqMeasureCtx: CanvasRenderingContext2D | null = null;
+  private readonly boqFmt2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  private readonly boqFmt0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+
+  private boqTextWidth(text: string, font: string): number {
+    if (!this.boqMeasureCtx) this.boqMeasureCtx = document.createElement('canvas').getContext('2d');
+    if (!this.boqMeasureCtx || !text) return 0;
+    this.boqMeasureCtx.font = font;
+    return this.boqMeasureCtx.measureText(text).width;
+  }
+
+  private boqCellText(key: string, item: any): string {
+    const n2 = (v: any) => (v === null || v === undefined || v === '') ? '' : this.boqFmt2.format(+v);
+    switch (key) {
+      case 'rowNumber':    return item.rowNumber != null ? String(item.rowNumber) : '';
+      case 'sectionO':     return item.sectionO || '';
+      case 'boqRefNumber': return item.boqRefNumber || '';
+      case 'itemO':        return item.itemO || '';
+      case 'unitO':        return item.unitO || '';
+      case 'billQtyO':     return n2(item.billQtyO);
+      case 'qtyO':         return n2(item.qtyO);
+      case 'scopeQtyO':    return n2(item.scopeQtyO);
+      case 'unitRateO':    return n2(item.unitRateO);
+      case 'total':        return this.boqFmt0.format((+item.unitRateO || 0) * (+item.qtyO || 0));
+      case 'boqStatus':    return item.boqStatus || '';
+      default:             return '';
+    }
+  }
+
+  /**
+   * Excel-like AutoFit: the smallest width that shows the header text and the longest value of the
+   * column (all rows). Fonts and paddings are read from the rendered grid, so the result is exact.
+   */
+  private boqFitWidth(col: BoqGridColumn): number {
+    const family = 'Roboto, "Helvetica Neue", Arial, sans-serif';
+    const th = document.querySelector(`#originalBOQTable thead th[data-col="${col.key}"]`) as HTMLElement | null;
+    const td = document.querySelector('#originalBOQTable tbody td:not(.fixed-col):not(.desc-cell)') as HTMLElement | null;
+    const head = gridBoxMetrics(th, `normal 600 11.5px ${family}`, 5 + 14 + 1);
+    const cell = gridBoxMetrics(td, `normal 400 12px ${family}`, 16);
+    const boldCellFont = cell.font.replace(/^(\S+ )?(\S+ )/, '$1600 ');
+
+    // header text as displayed on one line (built from the model: on data load the DOM may still show the old total)
+    let headTitle = col.title;
+    if (col.key === 'total') headTitle += ` (${this.boqFmt0.format(this.boqFinalTotal || 0)})`;
+    const headW = this.boqTextWidth(headTitle, head.font) + head.pad;
+
+    let contentW = 0;
+    if (col.key === 'edit') {
+      contentW = 22;                                         // edit icon button
+    } else {
+      const seen = new Set<string>();
+      for (const item of this.OriginalBoqList || []) {
+        const t = col.key === 'comments' ? (item.obTradeDesc || '') : this.boqCellText(col.key, item);
+        const bold = col.key === 'itemO' && !!item.isVO;     // VO items are shown in bold
+        const k = (bold ? 'b|' : '') + t;
+        if (!t || seen.has(k)) continue;
+        seen.add(k);
+        const w = this.boqTextWidth(t, bold ? boldCellFont : cell.font);
+        if (w > contentW) contentW = w;
+      }
+      if (col.key === 'comments') contentW = Math.max(contentW, this.boqTextWidth('Enter comment', cell.font)) + 14; // input padding + border
+    }
+    const w = Math.ceil(Math.max(headW, contentW + cell.pad)) + 2;   // +2: sub-pixel text rendering, never an ellipsis
+    return Math.min(800, Math.max(24, w));
+  }
+
+  /** Fit all auto-fit columns that the user has not resized by hand (called when data is loaded). */
+  autoFitBoqColumns(): void {
+    this.boqColumns.forEach(c => { if (c.autoFit && !c.userSized) c.width = this.boqFitWidth(c); });
+    this.recalcBoqLayout();
+  }
+
+  /** Double-click on a column's right border: fit it to header + content and keep it auto-fitted. */
+  autoFitBoqColumn(col: BoqGridColumn, event?: Event): void {
+    event?.stopPropagation();
+    event?.preventDefault();
+    if (col.fill) return;
+    col.width = this.boqFitWidth(col);
+    col.userSized = false;
+    if (!col.autoFit) col.userSized = true;   // e.g. Comments: keep the fitted width
+    this.boqSuppressHeaderClick = true;
+    setTimeout(() => this.boqSuppressHeaderClick = false);
+    this.recalcBoqLayout();
+    this.saveBoqColumns();
+  }
+
+  // ---------- BOQ grid height: fill the window so the page itself does not scroll ----------
+  private boqFitRaf = 0;
+  private boqFitCleanup: (() => void) | null = null;
+
+  scheduleBoqGridFit(): void {
+    if (this.boqFitRaf) return;
+    this.ngZone.runOutsideAngular(() => {
+      this.boqFitRaf = requestAnimationFrame(() => { this.boqFitRaf = 0; this.fitBoqGridHeight(); });
+    });
+  }
+
+  /**
+   * Fit both grids into the window so the page itself does not scroll:
+   * the free height is split 60% BOQ grid / 40% Resources grid (100% BOQ when Resources is collapsed),
+   * and the BOQ Description column takes the remaining width.
+   */
+  private fitBoqGridHeight(): void {
+    const table = document.getElementById('originalBOQTable');
+    const scroll = table?.closest('.boq-dt-scroll') as HTMLElement | null;
+    if (!scroll) return;
+
+    // ---- width: fill column = remaining space ----
+    const avail = scroll.clientWidth;
+    if (avail > 0 && Math.abs(avail - this.boqAvailWidth) > 1) {
+      this.ngZone.run(() => { this.boqAvailWidth = avail; this.recalcBoqLayout(); });
+    }
+
+    // ---- height: 60 / 40 ----
+    const wrapper = scroll.closest('.dataTables_wrapper') as HTMLElement | null;
+    const bottomBar = (wrapper?.querySelector('.boq-dt-bottom') as HTMLElement | null)?.offsetHeight || 30;
+    const resHost = document.querySelector('app-boq-list-table .res-grid-host') as HTMLElement | null;
+    const resHead = (resHost?.querySelector('.res-grid-head') as HTMLElement | null)?.offsetHeight || 38;
+    const resExpanded = !!resHost && !resHost.classList.contains('collapsed');
+    const resLegend = resExpanded ? ((resHost?.querySelector('.res-legend') as HTMLElement | null)?.offsetHeight || 0) : 0;
+    const absTop = scroll.getBoundingClientRect().top + window.scrollY;
+    // fixed parts below the BOQ rows: paging bar + card padding/border + gap + Resources header/border + bottom margin
+    const chrome = bottomBar + 18 + 10 + resHead + resLegend + 4 + 8;
+    const free = Math.floor(window.innerHeight - absTop - chrome);
+    let boqH: number, resH = 0;
+    if (resExpanded) {
+      // 60% of the space both grids share (BOQ rows area + resources rows area)
+      const total = free + bottomBar + 18 + 10 + resHead;              // ≈ full height of both panels
+      boqH = Math.max(180, Math.floor(total * 0.6) - bottomBar - 18);
+      resH = Math.max(120, free - boqH);
+    } else {
+      boqH = Math.max(180, free);
+    }
+    if (scroll.style.height !== boqH + 'px') {
+      scroll.style.height = boqH + 'px';
+      scroll.style.maxHeight = 'none';
+    }
+    if (resExpanded) this.boqListTable?.setBodyHeight(resH);
+  }
+
+  private initBoqGridFit(): void {
+    this.ngZone.runOutsideAngular(() => {
+      const onResize = () => this.scheduleBoqGridFit();
+      window.addEventListener('resize', onResize);
+      // filter panel show/hide, toolbar wrapping, etc. move the grid → refit
+      const ro = (typeof (window as any).ResizeObserver === 'function')
+        ? new (window as any).ResizeObserver(onResize) : null;
+      const card = document.getElementById('originalBOQTable')?.closest('section');
+      if (ro && card) ro.observe(card);
+      this.boqFitCleanup = () => {
+        window.removeEventListener('resize', onResize);
+        if (ro) ro.disconnect();
+        if (this.boqFitRaf) cancelAnimationFrame(this.boqFitRaf);
+      };
+    });
+    this.scheduleBoqGridFit();
+  }
+
+  // ---------- one page-centred loading spinner for every action ----------
+  @ViewChild('pageLoading') pageLoading: ElementRef<HTMLDivElement>;
+
+  get pageBusyText(): string {
+    if (this.isSearching) return 'Loading BOQ items…';
+    if (this.resLoadingCount > 0) return 'Loading resources…';
+    if (this.isAssigning) return 'Assigning packages…';
+    if (this.isValidatingExcel) return 'Validating…';
+    if (this.updating) return 'Saving…';
+    if (this.isToolbarBusy) return this.toolbarLoadingText || 'Exporting…';
+    return '';
+  }
+
+  get lastFrozenBoqKey(): string {
+    const frozen = this.boqColumns.filter(c => c.frozen);
+    return frozen.length ? frozen[frozen.length - 1].key : '';
+  }
+
+  trackBoqCol(_: number, col: BoqGridColumn): string { return col.key; }
+
+  /** Order/freeze changes move cells, so DataTables is destroyed and rebuilt around them. */
+  private applyBoqColumnChange(mutate: () => void): void {
+    const finish = () => { mutate(); this.recalcBoqLayout(); this.saveBoqColumns(); };
+    const dir = this.dtElements?.first;
+    if (!dir || !dir.dtInstance) { finish(); return; }
+    dir.dtInstance.then((dt: DataTables.Api) => {
+      dt.destroy();
+      finish();
+      setTimeout(() => this.dtTrigger.next());
+    });
+  }
+
+  toggleBoqColumnFreeze(col: BoqGridColumn, event: Event): void {
+    event.stopPropagation();
+    event.preventDefault();
+    this.applyBoqColumnChange(() => {
+      col.frozen = !col.frozen;
+      this.boqColumns = this.partitionFrozen(this.boqColumns);
+    });
+  }
+
+  resetBoqColumns(): void {
+    this.applyBoqColumnChange(() => {
+      this.boqColumns = this.boqDefaultColumns.map(c => ({ ...c }));
+      this.boqColumns.forEach(c => { if (c.autoFit) c.width = this.boqFitWidth(c); });
+    });
+  }
+
+  /** A click that ends a resize must not sort the column (runs before DataTables' handler). */
+  onBoqHeaderClick(event: Event): void {
+    if (this.boqSuppressHeaderClick) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      this.boqSuppressHeaderClick = false;
+    }
+  }
+
+  onBoqColDragStart(event: DragEvent, index: number): void {
+    if ((event.target as HTMLElement)?.closest?.('.col-resizer, .col-pin')) { event.preventDefault(); return; }
+    this.boqDragColIndex = index;
+    if (event.dataTransfer) {
+      event.dataTransfer.setData('text/plain', String(index));
+      event.dataTransfer.effectAllowed = 'move';
+    }
+  }
+
+  onBoqColDragOver(event: DragEvent, index: number): void {
+    if (this.boqDragColIndex < 0) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    if (this.boqDragOverIndex !== index) this.boqDragOverIndex = index;
+  }
+
+  onBoqColDrop(event: DragEvent, index: number): void {
+    event.preventDefault();
+    const from = this.boqDragColIndex;
+    this.boqDragColIndex = -1;
+    this.boqDragOverIndex = -1;
+    if (from < 0 || from === index) return;
+    this.applyBoqColumnChange(() => {
+      const cols = [...this.boqColumns];
+      const target = cols[index];
+      const [moved] = cols.splice(from, 1);
+      moved.frozen = !!target?.frozen;          // dropped into the frozen block → becomes frozen
+      cols.splice(index, 0, moved);
+      this.boqColumns = this.partitionFrozen(cols);
+    });
+  }
+
+  onBoqColDragEnd(): void {
+    this.boqDragColIndex = -1;
+    this.boqDragOverIndex = -1;
+  }
+
+  onBoqColResizeStart(event: MouseEvent, col: BoqGridColumn): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const th = (event.target as HTMLElement).closest('th') as HTMLElement;
+    const table = th?.closest('table') as HTMLElement;
+    if (!th || !table) return;
+    const startX = event.clientX;
+    const startW = col.width;
+    const otherW = this.boqTableWidth - col.width - this.boqFillWidth;   // everything except this column and the fill column
+    const startFill = this.boqFillWidth;
+    const fillMin = this.boqColumns.find(c => c.fill)?.minWidth || 220;
+    const fillTh = table.querySelector('th.fill-col') as HTMLElement | null;
+    const min = col.minWidth || 30;
+    const widthAt = (x: number) => Math.max(min, Math.round(startW + x - startX));
+    document.body.classList.add('col-resizing');
+    this.ngZone.runOutsideAngular(() => {
+      const move = (e: MouseEvent) => {
+        const w = widthAt(e.clientX);
+        // the fill column gives/takes the difference, so the grid keeps its width
+        const fill = Math.max(fillMin, startFill - (w - startW));
+        th.style.width = w + 'px';
+        if (fillTh) fillTh.style.width = fill + 'px';
+        table.style.width = (otherW + w + fill) + 'px';
+      };
+      const up = (e: MouseEvent) => {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+        document.body.classList.remove('col-resizing');
+        this.ngZone.run(() => {
+          col.width = widthAt(e.clientX);
+          if (Math.abs(e.clientX - startX) > 2) col.userSized = true;   // a real drag (not the 1st click of a double-click)
+          this.boqSuppressHeaderClick = true;
+          setTimeout(() => this.boqSuppressHeaderClick = false);
+          this.recalcBoqLayout();
+          this.saveBoqColumns();
+        });
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+  }
+
+  /** One shared tooltip for truncated BOQ descriptions; runs outside Angular (no change detection on hover). */
+  private initBoqDescTooltip(): void {
+    const table = document.getElementById('originalBOQTable');
+    const tip = this.boqDescTip?.nativeElement;
+    if (!table || !tip) return;
+    document.body.appendChild(tip);            // fixed-position, never clipped by the grid's scroll box
+    let anchor: HTMLElement | null = null;
+    const hide = () => { anchor = null; tip.style.display = 'none'; };
+    const over = (e: MouseEvent) => {
+      const cell = (e.target as HTMLElement)?.closest?.('.boq-desc') as HTMLElement | null;
+      if (cell === anchor) return;
+      anchor = cell;
+      tip.style.display = 'none';
+      if (!cell || cell.scrollHeight <= cell.clientHeight + 1) return;   // not truncated
+      tip.textContent = (cell.textContent || '').trim();
+      tip.style.visibility = 'hidden';
+      tip.style.display = 'block';
+      tip.style.left = '0px';
+      tip.style.top = '0px';
+      const r = cell.getBoundingClientRect();
+      const tw = tip.offsetWidth, tH = tip.offsetHeight;
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - tw - 8));
+      let top = r.bottom + 6;
+      if (top + tH > window.innerHeight - 8) top = Math.max(8, r.top - tH - 6);
+      tip.style.left = left + 'px';
+      tip.style.top = top + 'px';
+      tip.style.visibility = 'visible';
+    };
+    this.ngZone.runOutsideAngular(() => {
+      table.addEventListener('mouseover', over);
+      table.addEventListener('mouseleave', hide);
+      document.addEventListener('scroll', hide, true);
+      window.addEventListener('blur', hide);
+    });
+    this.boqDescTipCleanup = () => {
+      table.removeEventListener('mouseover', over);
+      table.removeEventListener('mouseleave', hide);
+      document.removeEventListener('scroll', hide, true);
+      window.removeEventListener('blur', hide);
+      tip.remove();
+    };
+  }
+  // =================== end BOQ grid layout ===================
 
 
 //AH072026
@@ -238,6 +690,7 @@ isToolbarButtonLoading(
 
   ngOnInit(): void 
 {
+    this.recalcBoqLayout();
     let CostConn=this.user.usrLoggedConnString;
     this.loginService.CheckConnection(CostConn).subscribe((data) => { });
 
@@ -258,17 +711,23 @@ isToolbarButtonLoading(
         [10, 25, 50, 100, 300, 500],
       ],
       pageLength: 100,
-      paging : true,
+      paging : false,           // all BOQ rows in one scrollable grid (no pages)
       searching : false,
       destroy : true,
-      scrollY: "300px",
-      scrollCollapse: true,
+      // no scrollY: it splits the header into a second table, which breaks column resize/freeze.
+      // The table scrolls inside .boq-dt-scroll instead (sticky header + frozen columns via CSS).
+      autoWidth : false,
+      dom: '<"boq-dt-top"><"boq-dt-scroll"t><"boq-dt-bottom"i>',
+      order: [],
       columnDefs: [
-        { targets: [0], orderable: false},
+        { targets: 'no-sort', orderable: false},
       ],
       rowCallback: (row: Node, data: any[] | Object, index: number) => {
         //console.log(row);
-      }
+      },
+      // DataTables recreates its wrapper on every init → re-apply the window-fitted grid size
+      drawCallback: () => this.scheduleBoqGridFit(),
+      initComplete: () => this.scheduleBoqGridFit(),
     };
 
     // this.dtOptions = {
@@ -336,6 +795,10 @@ isToolbarButtonLoading(
 
   ngAfterViewInit() {
     this.dtTrigger.next();
+    this.initBoqDescTooltip();
+    this.initBoqGridFit();
+    // page-centred spinner lives on <body> so no transformed/overflow ancestor can shift or clip it
+    if (this.pageLoading?.nativeElement) document.body.appendChild(this.pageLoading.nativeElement);
 
     setTimeout(() => {
       const labelDiv = document.querySelector('.dt-label');
@@ -606,6 +1069,7 @@ isToolbarButtonLoading(
         });
         //this.spinner.hide();
         // this.dtTrigger.next();
+        this.autoFitBoqColumns();   // SN / BOQ Ref / Div / Qty / amount columns fit their content
         this.rerender();
 
         this.checkboxesAll = this.SelectedOriginalBoqList.length == this.OriginalBoqList.length;
@@ -617,7 +1081,10 @@ isToolbarButtonLoading(
     let CostConn=this.user.usrLoggedConnString;
     this.loginService.CheckConnection(CostConn).subscribe((data) => { });
 
-    this.assignPackageService.GetBoqList(itemO, input,CostConn).subscribe((data) => {
+    this.beginResLoading();
+    this.assignPackageService.GetBoqList(itemO, input,CostConn)
+    .pipe(finalize(() => this.endResLoading()))
+    .subscribe((data) => {
       if (data) {
         let lst = this.SelectedBoqList;
         let pkg = this.SelectedPackage;
@@ -838,13 +1305,18 @@ isToolbarButtonLoading(
 
 selectRow(event: any, i: any) {
 //AH23122024
-if (event.target.nodeName != 'TD')
+// Only plain clicks on a cell select the row (also inside the 2-line description wrapper);
+// clicks on links, buttons, inputs (comment box) are ignored.
+const clickTarget = event?.target as HTMLElement;
+if (!clickTarget || !clickTarget.closest || !clickTarget.closest('td') || clickTarget.closest('a, button, input, select, textarea'))
 return;
 ///AH23122024
 
-    let currentPageIndex = +document.getElementsByClassName('paginate_button current')[0].innerHTML - 1;
-    let currentPageSizeSelect = document.getElementsByName('originalBOQTable_length')[0] as HTMLSelectElement;
-    let currentPageSize = +currentPageSizeSelect.value;
+    // paging is off on the BOQ grid → every row is on "page 1"; keep the old maths if paging is ever turned back on
+    const currentPageButton = document.querySelector('#originalBOQTable_wrapper .paginate_button.current') as HTMLElement | null;
+    const currentPageSizeSelect = document.getElementsByName('originalBOQTable_length')[0] as HTMLSelectElement | undefined;
+    let currentPageIndex = currentPageButton ? (+currentPageButton.innerHTML - 1) : 0;
+    let currentPageSize = currentPageSizeSelect ? +currentPageSizeSelect.value : 0;
     let index = i - (currentPageIndex * currentPageSize);
 
     this.CurrentRowIndex = index;
@@ -900,7 +1372,10 @@ return;
                   let CostConn=this.user.usrLoggedConnString;
                   this.loginService.CheckConnection(CostConn).subscribe((data) => { });
 
-                  this.assignPackageService.GetBoqList(itemO, this.SearchInput,CostConn).subscribe((data) => {
+                  this.beginResLoading();
+                  this.assignPackageService.GetBoqList(itemO, this.SearchInput,CostConn)
+                  .pipe(finalize(() => this.endResLoading()))
+                  .subscribe((data) => {
                     if (data) {
                       this.BoqList = data;
                       let selectedBoqArr = this.SelectedBoqList;                     
@@ -1127,7 +1602,10 @@ return;
         let CostConn=this.user.usrLoggedConnString;
         this.loginService.CheckConnection(CostConn).subscribe((data) => { });
 
-        this.assignPackageService.GetAllBoqList(this.SearchInput,CostConn).subscribe((data) => {
+        this.beginResLoading();
+        this.assignPackageService.GetAllBoqList(this.SearchInput,CostConn)
+        .pipe(finalize(() => this.endResLoading()))
+        .subscribe((data) => {
           if (data) {
             
             let selectedBoqArr = this.SelectedBoqList;
@@ -1419,6 +1897,9 @@ validateExcelBeforeAssign(){
   ngOnDestroy(): void {
     // Do not forget to unsubscribe the event
     this.dtTrigger.unsubscribe();
+    if (this.boqDescTipCleanup) { this.boqDescTipCleanup(); this.boqDescTipCleanup = null; }
+    if (this.boqFitCleanup) { this.boqFitCleanup(); this.boqFitCleanup = null; }
+    this.pageLoading?.nativeElement?.remove();
   }
 
   filterPackages(event: KeyboardEvent) { 
