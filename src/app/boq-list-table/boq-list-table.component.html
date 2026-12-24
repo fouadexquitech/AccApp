@@ -1,107 +1,78 @@
-<div class="res-grid-host" [class.collapsed]="!expanded">
-  <div class="res-grid-head" (click)="toggleExpanded()" [title]="expanded ? 'Collapse resources' : 'Expand resources'">
-    <i class="fa-solid res-chevron" [ngClass]="expanded ? 'fa-chevron-down' : 'fa-chevron-right'"></i>
-    <span class="res-grid-title">Resources <span class="res-grid-count">{{ limit | number }}</span></span>
-    <span class="res-grid-total" *ngIf="limit > 0">Final Net Amount <b>{{ finalTotalPrice | number: '1.0-0' }}</b></span>
-    <span class="res-grid-spacer"></span>
-    <button type="button" class="btn btn-link btn-sm grid-reset" *ngIf="expanded && limit > 0"
-            (click)="$event.stopPropagation(); resetResColumns()" title="Restore the default column order, widths and frozen columns">
-      <i class="fa-solid fa-rotate-left"></i> Reset columns
-    </button>
-    <button type="button" class="btn btn-sm res-toggle" (click)="$event.stopPropagation(); toggleExpanded()">
-      <i class="fa-solid" [ngClass]="expanded ? 'fa-compress' : 'fa-expand'"></i> {{ expanded ? 'Collapse' : 'Expand' }}
-    </button>
-  </div>
+<div class="res-head" (click)="toggleExpanded()">
+  <span class="res-title">Resources</span>
+  <span class="res-count">{{ filters.active && limit > 0 ? (rows.length | number) + ' of ' : '' }}{{ limit | number }}</span>
+  <span class="res-total" *ngIf="limit > 0">Final Net Amount <b>{{ finalTotalPrice | number: '1.0-0' }}</b></span>
+  <span class="res-space"></span>
+  <span class="res-legend" *ngIf="expanded && limit > 0">
+    <span><i class="items-Inserted-Vd"></i>Inserted from VD</span>
+    <span><i class="vo-items-local"></i>VO local</span>
+    <span><i class="vo-items-external"></i>VO external</span>
+  </span>
+  <button type="button" class="res-link" *ngIf="expanded && limit > 0" (click)="$event.stopPropagation(); resetColumns()"
+          title="Restore the default column order, widths and frozen columns">
+    <span class="bi bi-arrow-counterclockwise"></span> Reset columns
+  </button>
+  <button type="button" class="res-link" [attr.aria-expanded]="expanded" (click)="$event.stopPropagation(); toggleExpanded()">
+    <span class="bi" [ngClass]="expanded ? 'bi-chevron-down' : 'bi-chevron-up'"></span> {{ expanded ? 'Collapse' : 'Expand' }}
+  </button>
+</div>
 
-<div class="res-grid-body" [hidden]="!expanded">
+<div class="res-body" [hidden]="!expanded">
+  <mat-table [dataSource]="dataSource" *ngIf="dataSource && limit > 0" class="res-grid">
 
-<app-scroll-container
-  [more]="hasMore()"
-  [scrollOffset]="2500"
-  [scrollDelay]="1000"
-  (scrolled)="handleScroll($event)"
-  [class.full]="full"
-  [class.part]="!full"
->
-  <mat-table [dataSource]="dataSource" *ngIf="dataSource?.filteredData.length > 0" class="res-grid" [style.min-width.px]="resTableWidth">
+    <ng-container *ngFor="let col of grid.columns; let ci = index; trackBy: grid.track" [matColumnDef]="col.key" [sticky]="!!col.frozen">
 
-    <ng-container *ngFor="let col of resColumns; let ci = index; trackBy: trackResCol"
-                  [matColumnDef]="col.key" [sticky]="col.key === 'select' || !!col.frozen">
-
-      <mat-header-cell *matHeaderCellDef
-          [style.flex]="resFlex(col)"
-          [class.num]="col.numeric"
-          [class.frozen-last]="col.key === lastFrozenResKey"
-          [class.col-drag-over]="resDragOverIndex === ci && resDragColIndex !== ci"
-          [class.col-dragging]="resDragColIndex === ci"
-          [attr.draggable]="col.key !== 'select' ? 'true' : null"
-          (dragstart)="onResColDragStart($event, ci)"
-          (dragover)="onResColDragOver($event, ci)"
-          (drop)="onResColDrop($event, ci)"
-          (dragend)="onResColDragEnd()">
-        <ng-container *ngIf="col.key === 'select'; else resHeader">
-          <input class="form-check-input" style="cursor: pointer;" [checked]="allChecked" type="checkbox" (change)="checkAll($event)">
-        </ng-container>
-        <ng-template #resHeader>
-          <span class="th-label">{{ col.title }}<ng-container *ngIf="col.key === 'finalNetAmount'"> ({{finalTotalPrice | number: '1.0-0' }})</ng-container></span>
-          <button type="button" class="col-pin" [class.active]="col.frozen"
-                  [title]="col.frozen ? 'Unfreeze column' : 'Freeze column'"
-                  (mousedown)="$event.stopPropagation()" (click)="toggleResColumnFreeze(col, $event)">
-            <i class="fa-solid fa-thumbtack"></i>
+      <mat-header-cell *matHeaderCellDef [style.flex]="'0 0 ' + grid.widthVar(col)"
+          [class.is-text]="!col.numeric && !col.locked" [class.frozen-last]="col.key === grid.lastFrozenKey" [class.has-filter]="col.filter"
+          [class.col-drag-over]="grid.dragOver === ci && grid.dragFrom !== ci"
+          [attr.draggable]="col.locked ? null : 'true'"
+          (dragstart)="grid.onDragStart($event, ci)" (dragover)="grid.onDragOver($event, ci)"
+          (drop)="onColDrop($event, ci)" (dragend)="grid.endDrag()">
+        <input *ngIf="col.locked" class="form-check-input" type="checkbox" title="Select all" [checked]="allChecked" (change)="checkAll($event)">
+        <ng-container *ngIf="!col.locked">
+          <span class="th-label" [title]="col.title">{{ col.title }}</span>
+          <button type="button" class="col-filter" *ngIf="col.filter" [class.active]="filters.has(col.key)"
+                  [title]="filters.has(col.key) ? 'Filter: ' + filters.get(col.key) : 'Filter ' + col.title"
+                  [attr.aria-label]="'Filter ' + col.title" [attr.aria-pressed]="filters.has(col.key)"
+                  (click)="filterPopup.open($event, filters, col.key, col.title)">
+            <span class="bi bi-funnel-fill"></span>
           </button>
-          <span class="col-resizer" title="Drag to resize · double-click to auto-fit" (mousedown)="onResColResizeStart($event, col)"
-                (click)="$event.stopPropagation()" (dblclick)="autoFitResColumn(col, $event)"></span>
-        </ng-template>
+          <button type="button" class="col-pin" [class.active]="col.frozen" [title]="col.frozen ? 'Unfreeze column' : 'Freeze column'"
+                  (click)="toggleFreeze(col)">
+            <span class="bi" [ngClass]="col.frozen ? 'bi-pin-angle-fill' : 'bi-pin-angle'"></span>
+          </button>
+          <span class="col-resizer" title="Drag to resize, double-click to fit the content"
+                (mousedown)="onResizeStart($event, col)" (dblclick)="autoFit(col)"></span>
+        </ng-container>
       </mat-header-cell>
 
-      <mat-cell *matCellDef="let item; let i = index"
-          [style.flex]="resFlex(col)"
-          [class.num]="col.numeric"
-          [class.frozen-last]="col.key === lastFrozenResKey"
-          [class.res-desc-cell]="col.key === 'resDescription'"
-          [ngClass]="col.key === 'boqItem' ? getItemCssClass(item) : ''"
-          [ngSwitch]="col.key">
-        <input *ngSwitchCase="'select'" class="form-check-input" style="cursor: pointer;" type="checkbox" [checked]="item.isSelected" (change)="OnBoqChecked($event , i)">
-        <span *ngSwitchCase="'boqItem'" class="cell-text" [title]="item.boqItem || ''">{{ item.boqItem }}</span>
-        <ng-container *ngSwitchCase="'boqDiv'">{{ item.boqDiv }}</ng-container>
-        <ng-container *ngSwitchCase="'boqCtg'">{{ item.boqCtg }}</ng-container>
-        <span *ngSwitchCase="'resDescription'" class="cell-text" [title]="item.resDescription || ''">{{ item.resDescription }}</span>
-        <ng-container *ngSwitchCase="'boqUnitMesure'">{{ item.boqUnitMesure }}</ng-container>
+      <mat-cell *matCellDef="let item" [style.flex]="'0 0 ' + grid.widthVar(col)"
+          [class.is-text]="!col.numeric && !col.locked" [class.frozen-last]="col.key === grid.lastFrozenKey"
+          [ngClass]="col.key === 'boqItem' ? getItemCssClass(item) : ''" [ngSwitch]="col.key">
+        <input *ngSwitchCase="'select'" class="form-check-input" type="checkbox" [checked]="item.isSelected" (change)="OnBoqChecked($event, item)">
+        <ng-container *ngSwitchCase="'boqScopeQty'">{{ item.boqScopeQty | number: '1.0-2' }}
+          <a class="cell-icon" title="Edit quantity" (click)="editQty(item)" *ngIf="item.isSelected"><span class="bi bi-pencil-square"></span></a>
+        </ng-container>
+        <ng-container *ngSwitchCase="'boqUprice'">{{ item.boqUprice | number: '1.0-2' }}
+          <a class="cell-icon" title="Edit unit price" (click)="editUnitPrice(item)" *ngIf="canEditPrice(item)"><span class="bi bi-pencil-square"></span></a>
+        </ng-container>
         <ng-container *ngSwitchCase="'boqBillQty'">{{ item.boqBillQty | number: '1.0-2' }}</ng-container>
         <ng-container *ngSwitchCase="'boqQty'">{{ item.boqQty | number: '1.0-2' }}</ng-container>
-        <ng-container *ngSwitchCase="'boqScopeQty'">
-          {{ item.boqScopeQty | number: '1.0-2' }}
-          <a class="btn btn-link btn-icon" title="Edit" (click)="editQty(item)" *ngIf="item.isSelected"><i class="fa fa-edit"></i></a>
-        </ng-container>
-        <ng-container *ngSwitchCase="'boqUprice'">
-          {{ item.boqUprice | number: '1.0-2' }}
-          <a class="btn btn-link btn-icon" title="Edit" (click)="editUnitPrice(item)" *ngIf="item.boqInsertedFromVendan==1 || (item.boqVoSeq > 0 && item.isExternal)"><i class="fa fa-edit"></i></a>
-        </ng-container>
         <ng-container *ngSwitchCase="'finalNetAmount'">{{ item.boqQty * item.boqUprice | number: '1.0-0' }}</ng-container>
         <ng-container *ngSwitchCase="'totalUnitPrice'">{{ item.totalUnitPrice | number: '1.0-2' }}</ng-container>
-        <span *ngSwitchCase="'assignedPackage'" class="cell-text" [class.text-danger]="item.assignedPackage" [title]="item.assignedPackage || ''">{{ item.assignedPackage }}</span>
-        <span *ngSwitchCase="'boqWBS'" class="cell-text" [title]="item.boqWBS || ''">{{ item.boqWBS }}</span>
+        <span *ngSwitchDefault class="cell-text" [title]="item[col.key] || ''">{{ item[col.key] }}</span>
       </mat-cell>
-
-      <mat-footer-cell *matFooterCellDef
-          [style.flex]="resFlex(col)"
-          [class.num]="col.numeric"
-          [class.frozen-last]="col.key === lastFrozenResKey">
-        <span *ngIf="col.key === 'finalNetAmount'" class="fw-bolder">{{ finalTotalPrice | number: '1.0-0' }}</span>
-        <span *ngIf="col.key === 'boqItem'" class="footer-label">Total</span>
-      </mat-footer-cell>
     </ng-container>
 
     <mat-header-row *matHeaderRowDef="displayedColumns; sticky: true"></mat-header-row>
-    <mat-row *matRowDef="let row; columns: displayedColumns"></mat-row>
-    <mat-footer-row *matFooterRowDef="displayedColumns; sticky: true"></mat-footer-row>
+    <mat-row data-fa-i2svg="" *matRowDef="let row; columns: displayedColumns"></mat-row>
   </mat-table>
-  <div *ngIf="!dataSource || dataSource?.filteredData.length === 0" class="p-3 text-center res-empty">
-    <h5>No items selected</h5>
+  <div *ngIf="limit === 0" class="res-empty">Tick BOQ items above to see their resources.</div>
+  <div *ngIf="limit > 0 && rows.length === 0" class="res-empty">No resource matches the column filter.
+    <button type="button" class="res-link" (click)="filters.clearAll(); applyFilters()">Clear column filter</button>
   </div>
-</app-scroll-container>
-  <div *ngIf="dataSource?.filteredData.length > 0" class="res-legend">
-    <label class="items-Inserted-Vd"> Items:Inserted from VD</label>&nbsp;<label class="vo-items-local"> Items:VO-Local</label>&nbsp; <label class="vo-items-external"> Items:VO-External</label>
-  </div>
+  <!-- rows are added in blocks as this marker comes near the bottom of the window -->
+  <div class="res-more" #more></div>
 </div>
-</div>
+
+<app-column-filter #filterPopup (changed)="applyFilters()"></app-column-filter>

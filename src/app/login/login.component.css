@@ -1,63 +1,111 @@
-.loader--text {
-    top: 200%;
-    left: 0;
-    right: 0;
-    margin: auto;
-  }
-  .loader--text:after {
-    content: "Loading";
-    font-weight: bold;
-    animation-name: loading-text;
-    animation-duration: 3s;
-    animation-iteration-count: infinite;
-  }
-  
-  @keyframes loader {
-    15% {
-      transform: translateX(0);
-    }
-    45% {
-      transform: translateX(230px);
-    }
-    65% {
-      transform: translateX(230px);
-    }
-    95% {
-      transform: translateX(0);
-    }
-  }
-  @keyframes loading-text {
-    0% {
-      content: "Loading";
-    }
-    25% {
-      content: "Loading.";
-    }
-    50% {
-      content: "Loading..";
-    }
-    75% {
-      content: "Loading...";
-    }
-  }
-  .bxl-google {
-    color: var(--primary-bg-color);
-    font-size: 22px;
-    line-height: 35px !important;
-    outline: none;
-    height: 37px;
-    width: 37px;
-    background: #fff;
-    margin: auto;
-    text-align: center;
-    border: 1px solid #f1ecf7;
-    box-shadow: none;
-    border-radius: 35px;
-  }
+﻿/* Login: picture and logo on the left, login form on the right (same look as ACC-WMS) */
+.lg-page {
+  --acc-green: #00787b;
+  --acc-green-dark: #055c59;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #f7f8fb;
+  overflow: auto;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
 
-  img {
-    display: block;
-    margin-left: auto;
-    margin-right: auto;
-   
-  }
+/* left side */
+.lg-brand {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding: 44px 40px;
+  color: #fff;
+  background:
+    linear-gradient(90deg, rgba(5, 92, 89, .80), rgba(5, 92, 89, .52)),
+    url("../../assets/img/acc.png") center / cover no-repeat,
+    var(--acc-green-dark);
+}
+.lg-logo { display: block; width: 185px; height: auto; }
+.lg-brand-text { margin-top: auto; }
+.lg-brand-text h1 { margin: 0 0 14px; font-size: 42px; font-weight: 800; line-height: 1.1; color: #fff; }
+.lg-brand-text p { max-width: 520px; margin: 0; font-size: 16px; line-height: 1.6; color: #fff; }
+
+/* right side */
+.lg-side { display: flex; padding: 28px 40px; }
+.lg-box { width: 100%; max-width: 600px; margin: auto; }
+.lg-box h2 { margin: 0; font-size: 26px; font-weight: 800; color: #006567; }
+.lg-sub { margin: 2px 0 20px; font-size: 14px; color: #667085; }
+.lg-card {
+  display: block;
+  padding: 26px 24px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgba(16, 40, 60, .10);
+}
+.lg-field { margin-bottom: 18px; }
+.lg-field > label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: #4b5563;
+}
+.lg-field .form-select, .lg-field .form-control { height: 40px; border-color: #d9dee7; border-radius: 7px; font-size: 15px; }
+.lg-field .form-select:focus, .lg-field .form-control:focus { border-color: var(--acc-green); box-shadow: 0 0 0 3px rgba(0, 120, 123, .18); }
+.lg-field .form-select:disabled { background-color: #f3f5f8; color: #667085; cursor: default; }
+
+/* the spinner takes the place of the arrow while a list is loading */
+.lg-select { position: relative; }
+.lg-select.is-loading .form-select { background-image: none; cursor: progress; }
+.lg-spin {
+  position: absolute;
+  top: 11px;
+  right: 12px;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(0, 120, 123, .22);
+  border-top-color: var(--acc-green);
+  border-radius: 50%;
+  animation: lg-spin .7s linear infinite;
+}
+@keyframes lg-spin { to { transform: rotate(360deg); } }
+
+.lg-pwd { position: relative; }
+.lg-pwd .form-control { padding-right: 46px; background-image: none; }
+.lg-eye { position: absolute; top: 2px; right: 2px; width: 40px; height: 36px; border: 0; border-radius: 6px; background: none; color: #4b5563; }
+.lg-eye:hover { color: var(--acc-green); }
+
+.lg-msg { margin-top: 5px; font-size: 13px; color: #b42318; }
+.lg-msg button { padding: 0; border: 0; background: none; font-weight: 600; text-decoration: underline; color: var(--acc-green); }
+
+.lg-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 42px;
+  margin-top: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--acc-green);
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+}
+.lg-btn:hover:not(:disabled) { background: #006567; }
+.lg-btn:disabled { opacity: .7; }
+.lg-btn:focus-visible, .lg-eye:focus-visible, .lg-msg button:focus-visible { outline: 2px solid var(--acc-green); outline-offset: 2px; }
+
+.lg-foot { margin: 18px 0 0; font-size: 13px; text-align: center; color: #667085; }
+
+/* phones and small tablets: the picture becomes a banner on top */
+@media (max-width: 820px) {
+  .lg-page { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .lg-brand { min-height: 0; padding: 20px; }
+  .lg-logo { width: 120px; }
+  .lg-brand-text { margin: 16px 0 0; padding: 0; }
+  .lg-brand-text h1 { margin: 0; font-size: 26px; }
+  .lg-brand-text p { display: none; }
+  .lg-side { padding: 22px 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .lg-spin { animation-duration: 2s; } }

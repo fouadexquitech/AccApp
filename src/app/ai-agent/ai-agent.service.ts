@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, Subject } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface AiAgentAction {
@@ -47,6 +47,13 @@ export class AiAgentService {
   /** conversation kept in memory for the whole session (cleared on "New chat" or page refresh) */
   messages: AiChatMessage[] = [];
   isOpen = false;
+
+  /** opened/closed from the menu icon (app-nav) */
+  toggled = new Subject<boolean>();
+  toggle(): void {
+    this.isOpen = !this.isOpen;
+    this.toggled.next(this.isOpen);
+  }
 
   constructor(private http: HttpClient) {}
 

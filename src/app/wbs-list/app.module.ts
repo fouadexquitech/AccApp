@@ -49,6 +49,7 @@ import { SuppliersComponent } from '../suppliers/suppliers.component';
 import { PackagesComponent } from '../packages/packages.component';
 import { ScrollContainerComponent } from '../_components/scroll-container/scroll-container.component';
 import { BoqListTableComponent } from '../boq-list-table/boq-list-table.component';
+import { ColumnFilterComponent } from '../column-filter/column-filter.component';
 import { AssignPackageFilterComponent } from '../assign-package-filter/assign-package-filter.component';
 import { FuseDrawerModule } from '../@fuse/drawer';
 import { InfiniteScrollModule } from "ngx-infinite-scroll";
@@ -78,6 +79,7 @@ import { AiAgentComponent } from '../ai-agent/ai-agent.component';
     PackagesComponent,
     ScrollContainerComponent,
     BoqListTableComponent,
+    ColumnFilterComponent,
     AssignPackageFilterComponent,
     WbsListComponent,
     DashboardComponent,

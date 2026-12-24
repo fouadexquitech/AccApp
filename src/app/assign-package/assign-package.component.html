@@ -1,337 +1,193 @@
 <app-nav></app-nav>
 
-<section>
+<section class="ap-page">
 
-    <div class="container-fluid toolbar-container">
+    <!-- Page frame: fills the window under the menu. Scrolls down through the resources when they are expanded. -->
+    <div class="ap-shell" #apShell [class.res-open]="boqListTable.expanded">
+
+        <div class="ap-toolbar">
+            <button type="button" class="ap-btn ap-btn-primary" (click)="assignDrawer.open()">
+                <span class="bi bi-box-arrow-in-right"></span> Assign Packages
+            </button>
+            <button type="button" class="ap-btn" (click)="AddResModalOpen()"
+                [disabled]="SelectedOriginalBoqList.length == 0 && SelectedBoqList.length == 0"
+                [title]="SelectedOriginalBoqList.length == 0 && SelectedBoqList.length == 0 ? 'Tick a BOQ item first' : ''">
+                <span class="bi bi-plus-lg"></span> Add New Resource
+            </button>
+            <div class="dropdown">
+                <button type="button" class="ap-btn dropdown-toggle" id="exportActionsMenu" aria-haspopup="true"
+                    [attr.aria-expanded]="exportOpen" [disabled]="isToolbarBusy" (click)="$event.stopPropagation(); exportOpen = !exportOpen">
+                    <span class="bi bi-download"></span> Export Actions
+                </button>
+                <ul class="dropdown-menu ap-menu" [class.show]="exportOpen" aria-labelledby="exportActionsMenu">
+                    <li><button type="button" class="dropdown-item" (click)="exportBKD()"><span class="bi bi-file-earmark-excel"></span> BKD</button></li>
+                    <li><button type="button" class="dropdown-item" (click)="ExportExcelBoq()"><span class="bi bi-boxes"></span> Resources</button></li>
+                    <li><button type="button" class="dropdown-item" (click)="ExportExcelPackagesCost(0)"><span class="bi bi-cash-stack"></span> Dry Cost</button></li>
+                    <li><button type="button" class="dropdown-item" (click)="ExportExcelPackagesCost(1)"><span class="bi bi-currency-dollar"></span> Cost + BOQ</button></li>
+                    <li><button type="button" class="dropdown-item" (click)="ExportNotAssigned()"><span class="bi bi-list-check"></span> Not Assigned</button></li>
+                    <li><button type="button" class="dropdown-item" (click)="ExportExcelVerification()"><span class="bi bi-check-circle"></span> Verification</button></li>
+                </ul>
+            </div>
 
 
+            <span class="ap-space"></span>
 
-<div class="export-toolbar">
-
-    <div class="toolbar-left">
-        <button type="button"
-                class="btn btn-danger btn-sm clear-btn"
-                (click)="clearAllSelections()"
+            <span class="ap-selected" *ngIf="SelectedOriginalBoqList.length > 0">
+                {{ SelectedOriginalBoqList.length | number }} of {{ OriginalBoqList.length | number }} selected<ng-container *ngIf="hiddenSelectedCount as h">, {{ h | number }} hidden by column filters</ng-container>
+            </span>
+            <button type="button" class="ap-btn" [class.is-on]="!assignPackageFilter?.isClearedActive" (click)="openFilterDrawer()">
+                <span class="bi bi-funnel"></span> Filter
+                <span class="ap-dot" *ngIf="assignPackageFilter && !assignPackageFilter.isClearedActive" title="A filter is set"></span>
+            </button>
+            <button type="button" class="ap-btn ap-btn-danger" (click)="clearAllSelections()"
                 [disabled]="SelectedOriginalBoqList.length == 0 || isToolbarBusy">
-            Clear All
-        </button>
-    </div>
-
-    <div class="toolbar-right">
-
-        <div class="toolbar-title">
-            <span class="bi bi-box-arrow-up-right"></span>
-            <span>Export Actions</span>
+                <span class="bi bi-x-circle"></span> Clear All
+            </button>
         </div>
 
-        <!-- BKD -->
-        <button class="btn btn-success btn-sm toolbar-btn"
-                (click)="exportBKD()"
-                [disabled]="isToolbarBusy">
-
-            <span *ngIf="isToolbarButtonLoading('bkd')"
-                  class="spinner-border spinner-border-sm"></span>
-
-            <span *ngIf="!isToolbarButtonLoading('bkd')"
-                  class="bi bi-file-earmark-excel"></span>
-
-            BKD
-        </button>
-
-        <!-- Resources -->
-        <button class="btn btn-success btn-sm toolbar-btn"
-                (click)="ExportExcelBoq()"
-                [disabled]="isToolbarBusy">
-
-            <span *ngIf="isToolbarButtonLoading('resources')"
-                  class="spinner-border spinner-border-sm"></span>
-
-            <span *ngIf="!isToolbarButtonLoading('resources')"
-                  class="bi bi-boxes"></span>
-
-            Resources
-        </button>
-
-        <!-- Dry Cost -->
-        <button class="btn btn-success btn-sm toolbar-btn"
-                (click)="ExportExcelPackagesCost(0)"
-                [disabled]="isToolbarBusy">
-
-            <span *ngIf="isToolbarButtonLoading('dry')"
-                  class="spinner-border spinner-border-sm"></span>
-
-            <span *ngIf="!isToolbarButtonLoading('dry')"
-                  class="bi bi-cash-stack"></span>
-
-            Dry Cost
-        </button>
-
-        <!-- Cost + BOQ -->
-        <button class="btn btn-success btn-sm toolbar-btn"
-                (click)="ExportExcelPackagesCost(1)"
-                [disabled]="isToolbarBusy">
-
-            <span *ngIf="isToolbarButtonLoading('dryboq')"
-                  class="spinner-border spinner-border-sm"></span>
-
-            <span *ngIf="!isToolbarButtonLoading('dryboq')"
-                  class="bi bi-currency-dollar"></span>
-
-            Cost + BOQ
-        </button>
-
-        <!-- Not Assigned -->
-        <button class="btn btn-success btn-sm toolbar-btn"
-                (click)="ExportNotAssigned()"
-                [disabled]="isToolbarBusy">
-
-            <span *ngIf="isToolbarButtonLoading('notassigned')"
-                  class="spinner-border spinner-border-sm"></span>
-
-            <span *ngIf="!isToolbarButtonLoading('notassigned')"
-                  class="bi bi-list-check"></span>
-
-            Not Assigned
-        </button>
-
-        <!-- Verification -->
-        <button class="btn btn-success btn-sm toolbar-btn"
-                (click)="ExportExcelVerification()"
-                [disabled]="isToolbarBusy">
-
-            <span *ngIf="isToolbarButtonLoading('verification')"
-                  class="spinner-border spinner-border-sm"></span>
-
-            <span *ngIf="!isToolbarButtonLoading('verification')"
-                  class="bi bi-check-circle-fill"></span>
-
-            Verification
-        </button>
-
-    </div>
-
-</div>
-
-
-       
-        <div class="row" >
-            <div class="col-12">
-                <div class="card">
-                    <div class="card-header"  style="height: 30px;">
-                        
-                        <span style="float: left; cursor: pointer;user-select: none;" (click)="toggleAssignShow()">show
-                            /
-                            hide</span>
-
-                           <span style="float: right">  <h6 style="display: inline-block"><b>Assign Packages</b></h6></span>
-                    </div>
-                    
-                    <div class="card-body" *ngIf="isAssignShown">
-                        <div class="row" style="height: 25px;">
-                            <div class="col-sm-4 form-group">
-                                <!--<label>Package</label>
-                        
-                            <ng-select2 [(ngModel)]="SelectedPackage" width="100%" [allowClear]="true" [placeholder]="" *ngIf="PackageList"
-                            (ngModelChange)="onPackageSelected($event)">
-                                <option value="" selected></option>
-                                <option *ngFor="let pitem of PackageList" [ngValue]="pitem.idPkge">{{ pitem.pkgeName }}
-                                </option>
-                            </ng-select2>-->
-
-                            <!-- appearance="fill" -->
-                                <mat-form-field  class="full-width-field"  style="width: 100%;font-size:11px;height: 25px;">
-                                    <mat-label style="font-size:14px;">Packages</mat-label>
-                                    
-                                    <mat-select style="font-size:18px;" disableOptionCentering  panelClass="customClass" [(ngModel)]="SelectedPackage" (selectionChange)="onPackageMatSelected($event)">                                                                      
-                                        
-                                        <input matInput type="text" focused="'true'" (keyup)="filterPackages($event)" (keydown)="$event.stopPropagation()" class="mat-filter">
-                                        <span class="fa fa-search input-icon"></span>
-                                        
-                                        <mat-divider></mat-divider>
-                                        <mat-option></mat-option>
-                                        <mat-option style="font-size:14px;" *ngFor="let pitem of selectedPackages" [value]="pitem.idPkge">{{pitem.pkgeName}}</mat-option>
-                                    </mat-select>
-                                </mat-form-field>
-                                                     
-                            </div>                       
-                            <!-- <div class="col-sm-6 form-group">
-                                <form [formGroup]="formTrade">
-                                     <label>Trade Description</label> 
-                                    <input type="text" formControlName="tradeDesc" class="form-control" placeholder="Trade Description">
-                                </form>
-                            </div> -->
-                        <!-- </div> -->
-
-                        <!-- <hr> -->
-
-                        <!-- <div class="row" style="height: 30px;"> -->
-                            <div class="col-sm-2 form-group">
-                                <button [disabled]="isAssigning" type="button" class="btn btn-primary"
-                                    style="float: right; width: 100%;font-size: small;height: 30px;"
-                                    [disabled]="(SelectedOriginalBoqList.length == 0 && SelectedBoqList.length == 0) || this.SelectedPackage==0"
-                                    (click)="AssignPackages()">
-                                    <span *ngIf="isAssigning" class="spinner-border spinner-border-sm mr-1"></span>
-                                    Assign Package
-                                </button>
-                            </div>
-
-                            <div class="col-sm-2 form-group">
-                                <button style="float: right; width: 100%;font-size: small;height: 30px;"type="button" class="btn btn-success"
-                                    [disabled]="this.SelectedPackage==0 || this.SelectedPackage == null" (click)="validateExcelBeforeAssign()">
-                                    <!-- <div class="col-sm-3 form-group" *ngIf="FilePath == null"> 
-                                  <button style="width: 100%;" type="button" class="btn btn-success"
-                                [disabled]="(FilePath != null || isValidatingExcel)"
-                                (click)="validateExcelBeforeAssign()"> -->
-                                <span *ngIf="isValidatingExcel" class="spinner-border spinner-border-sm mr-1"></span>
-                                Validate Excel</button>
-                            </div>
-
-                            <!-- <div class="col-sm-2 form-group">
-                                <button style="float: right; width: 100%;font-size: small"type="button" class="btn btn-success"
-                                (click)="TestSendMail()">                              
-                                Test Email</button>
-                            </div>  -->
-
-                            <div class="col-sm-2 form-group form-check form-switch">
-                                <input class="form-check-input" type="checkbox" id="flexSwitchCheckDefault" style="font-size: 12px;"
-                                    name="flexSwitchCheckDefault" [checked]="assignByBoqOnly == '1'"
-                                    (change)="flexSwitchCheckDefaultChange($event)">
-                                <label class="form-check-label" for="flexSwitchCheckDefault">By Boq Item Only</label>
-                            </div>
-
-                            <div class="col-sm-2 form-group">
-                                <button type="button" class="btn btn-primary" [disabled]="(SelectedOriginalBoqList.length == 0 && SelectedBoqList.length == 0)"
-                                    style="float: right; width: 100%;font-size: small;height: 30px;"
-                                    
-                                    (click)="AddResModalOpen()">
-                                    <span *ngIf="isAssigning" class="spinner-border spinner-border-sm mr-1"></span>
-                                    add New Ressource
-                                </button>
-                            </div>
-
-                            <!-- <div class="col-sm-6 form-group">
-                                <button type="button" class="btn btn-secondary" style="float: right; width: 100%;"
-                                    (click)="updateBoqTradeDescription()">
-                                    <span *ngIf="isAssigning" class="spinner-border spinner-border-sm mr-1"></span>
-                                    Update Trade Description
-                                </button>
-                            </div> -->
-                        </div>
-                    </div>
-                </div>
+        <!-- BOQ grid -->
+        <div class="ap-panel ap-boq">
+            <div class="ap-head">
+                <span class="ap-title">BOQ items</span>
+                <span class="ap-count">{{ boqFilters.active ? (OriginalBoqList.length - boqHidden.size | number) + ' of ' : '' }}{{ OriginalBoqList.length | number }}</span>
+                <span class="ap-total" *ngIf="OriginalBoqList.length > 0">Final Total <b>{{ boqFinalTotal | number: '1.0-0' }}</b></span>
+                <span class="ap-space"></span>
+                <button type="button" class="ap-link" (click)="resetBoqColumns()"
+                    title="Drag a header to move a column. Drag its right edge to resize, or double-click the edge to fit the content. Use the pin to freeze. This button restores the default layout.">
+                    <span class="bi bi-arrow-counterclockwise"></span> Reset columns
+                </button>
             </div>
-
-        </div>
-
-        <div class="row">
-            <div class="col-sm-12">
-                <div class="card">
-                    <div class="card-body">
-                        
-                        <div class="boq-grid-host">
-                        <!-- sits on the same line as DataTables' "Show 100 entries" (absolutely positioned) -->
-                        <div class="boq-grid-toolbar">
-                            <span class="boq-grid-hint"><i class="fa-solid fa-arrows-left-right"></i> Drag a header to move it · drag its right edge to resize · double-click the edge to auto-fit · <i class="fa-solid fa-thumbtack"></i> to freeze</span>
-                            <button type="button" class="btn btn-link btn-sm boq-grid-reset" (click)="resetBoqColumns()" title="Restore the default column order, widths and frozen columns">
-                                <i class="fa-solid fa-rotate-left"></i> Reset columns
-                            </button>
-                        </div>
-                        <mat-progress-bar mode="indeterminate" *ngIf="isSearching"></mat-progress-bar>
-                        <table id="originalBOQTable" datatable [dtOptions]="dtOptions" [dtTrigger]="dtTrigger"
-                            class="hover boq-grid" [style.width.px]="boqTableWidth">
-                            <thead>
-                                <tr>
-                                    <th scope="col" class="no-sort fixed-col frozen" [style.width.px]="boqFixedColWidth" [style.left.px]="0">
-                                        <input type="checkbox" [(ngModel)]="checkboxesAll" class="form-check-input" *ngIf="OriginalBoqList.length > 0"
-                                            (change)="checkAllOriginalBoq2($event)">
-                                    </th>
-                                    <th scope="col" class="no-sort fixed-col frozen" [class.frozen-last]="!lastFrozenBoqKey"
-                                        [style.width.px]="boqFixedColWidth" [style.left.px]="boqFixedColWidth"></th>
-                                    <th scope="col" *ngFor="let col of boqColumns; let ci = index; trackBy: trackBoqCol"
-                                        [attr.data-col]="col.key"
-                                        [style.width.px]="col.fill ? boqFillWidth : col.width"
-                                        [class.fill-col]="col.fill"
-                                        [style.left.px]="col.frozen ? boqColLeft[col.key] : null"
-                                        [class.no-sort]="col.noSort"
-                                        [class.num]="col.numeric"
-                                        [class.frozen]="col.frozen"
-                                        [class.frozen-last]="col.frozen && col.key === lastFrozenBoqKey"
-                                        [class.col-drag-over]="boqDragOverIndex === ci && boqDragColIndex !== ci"
-                                        [class.col-dragging]="boqDragColIndex === ci"
-                                        draggable="true"
-                                        (dragstart)="onBoqColDragStart($event, ci)"
-                                        (dragover)="onBoqColDragOver($event, ci)"
-                                        (drop)="onBoqColDrop($event, ci)"
-                                        (dragend)="onBoqColDragEnd()"
-                                        (click)="onBoqHeaderClick($event)">
-                                        <span class="th-label">{{col.title}}<ng-container *ngIf="col.key === 'total'"> ({{boqFinalTotal | number: '1.0-0'}})</ng-container></span>
-                                        <button type="button" class="col-pin" [class.active]="col.frozen" *ngIf="!col.fill"
-                                            [title]="col.frozen ? 'Unfreeze column' : 'Freeze column'"
-                                            (mousedown)="$event.stopPropagation()" (click)="toggleBoqColumnFreeze(col, $event)">
-                                            <i class="fa-solid fa-thumbtack"></i>
-                                        </button>
-                                        <span class="col-resizer" title="Drag to resize · double-click to auto-fit" *ngIf="!col.fill"
-                                            (mousedown)="onBoqColResizeStart($event, col)" (click)="$event.stopPropagation()"
-                                            (dblclick)="autoFitBoqColumn(col, $event)"></span>
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr *ngFor="let item of OriginalBoqList ; let i = index" class="boq-row"
-                                     [ngClass]="{'HighlightedRow': i === CurrentRowIndex }" (click)="selectRow($event, i)"><td class="fixed-col frozen" [style.left.px]="0"><input disabled #checkboxes class="form-check-input" type="checkbox" [checked]="item.isSelected" (change)="selectRow($event, i)"></td><td class="fixed-col frozen" [class.frozen-last]="!lastFrozenBoqKey" [style.left.px]="boqFixedColWidth"><a class="btn btn-link btn-icon" title="Details"
-                                        (click)="editOriginalBoqQty(DtlBoqModal,item)"><i class="fa-solid fa-circle-info"></i></a></td>
-                                    <ng-container *ngFor="let col of boqColumns; trackBy: trackBoqCol">
-                                    <td [ngSwitch]="col.key"
-                                        [class.num]="col.numeric"
-                                        [class.frozen]="col.frozen"
-                                        [class.frozen-last]="col.frozen && col.key === lastFrozenBoqKey"
-                                        [class.desc-cell]="col.key === 'descriptionO'"
-                                        [class.vo-items]="col.key === 'itemO' && item.isVO"
-                                        [class.text-danger]="col.key === 'boqStatus' && item.boqStatus"
-                                        [style.left.px]="col.frozen ? boqColLeft[col.key] : null">
-                                        <ng-container *ngSwitchCase="'rowNumber'">{{item.rowNumber}}</ng-container>
-                                        <ng-container *ngSwitchCase="'sectionO'">{{item.sectionO}}</ng-container>
-                                        <span *ngSwitchCase="'boqRefNumber'" [title]="item.boqRefNumber || ''">{{item.boqRefNumber}}</span>
-                                        <span *ngSwitchCase="'itemO'" [title]="item.itemO || ''">{{item.itemO}}</span>
-                                        <div *ngSwitchCase="'descriptionO'" class="boq-desc">{{item.descriptionO}}</div>
-                                        <ng-container *ngSwitchCase="'unitO'">{{item.unitO}}</ng-container>
-                                        <ng-container *ngSwitchCase="'billQtyO'">{{item.billQtyO | number: '1.0-2' }}</ng-container>
-                                        <ng-container *ngSwitchCase="'qtyO'">{{item.qtyO | number: '1.0-2' }}</ng-container>
-                                        <ng-container *ngSwitchCase="'scopeQtyO'">{{item.scopeQtyO | number: '1.0-2' }}</ng-container>
-                                        <a *ngSwitchCase="'edit'" class="btn btn-link btn-icon" title="Edit"
-                                            (click)="editOriginalBoqQty(editModal,item)"><i class="fa-solid fa-edit"></i></a>
-                                        <ng-container *ngSwitchCase="'unitRateO'">{{item.unitRateO | number: '1.0-2' }}</ng-container>
-                                        <ng-container *ngSwitchCase="'total'">{{(item.unitRateO * item.qtyO) | number: '1.0-0' }}</ng-container>
-                                        <ng-container *ngSwitchCase="'boqStatus'">{{item.boqStatus}}</ng-container>
-                                        <input *ngSwitchCase="'comments'" type="text" [(ngModel)]="item.obTradeDesc" (blur)="updateComment(item)"
-                                            placeholder="Enter comment" class="form-control comment-input small-placeholder" [title]="item.obTradeDesc || ''"/>
-                                    </td>
-                                    </ng-container>
-                                </tr>
-                            </tbody>
-
-                        </table>
-                        </div>
-                        <div #boqDescTip class="boq-desc-tip" role="tooltip"></div>
-                        <!-- one page-centred spinner for every action (moved to <body> at runtime) -->
-                        <div #pageLoading class="page-loading" [class.show]="!!pageBusyText" role="status" aria-live="polite">
-                            <div class="page-loading-box">
-                                <span class="spinner-border text-success" role="status"></span>
-                                <span class="page-loading-text">{{ pageBusyText }}</span>
-                            </div>
-                        </div>
-                    </div>
+            <div class="boq-grid-host" #boqGridHost>
+                <table *ngFor="let v of boqTableVersion" id="originalBOQTable" datatable [dtOptions]="dtOptions" [dtTrigger]="dtTrigger" class="boq-grid">
+                    <thead>
+                        <tr>
+                            <th scope="col" *ngFor="let col of boqGrid.columns; let ci = index; trackBy: boqGrid.track"
+                                [style.width]="boqGrid.widthVar(col)" [style.left]="boqGrid.leftVar(col)"
+                                [class.no-sort]="col.noSort" [class.num]="col.numeric || col.locked" [class.has-filter]="col.filter"
+                                [class.frozen]="col.frozen" [class.frozen-last]="col.key === boqGrid.lastFrozenKey"
+                                [class.col-drag-over]="boqGrid.dragOver === ci && boqGrid.dragFrom !== ci"
+                                [attr.draggable]="col.locked ? null : 'true'"
+                                (dragstart)="boqGrid.onDragStart($event, ci)" (dragover)="boqGrid.onDragOver($event, ci)"
+                                (drop)="onBoqColDrop($event, ci)" (dragend)="boqGrid.endDrag()" (click)="onBoqHeaderClick($event)">
+                                <input *ngIf="col.key === 'select' && OriginalBoqList.length > 0" type="checkbox" class="form-check-input"
+                                    title="Select all" [(ngModel)]="checkboxesAll" (change)="checkAllOriginalBoq2($event)">
+                                <ng-container *ngIf="!col.locked">
+                                    <span class="th-label">{{ col.title }}</span>
+                                    <button type="button" class="col-filter" *ngIf="col.filter" [class.active]="boqFilters.has(col.key)"
+                                        [title]="boqFilters.has(col.key) ? 'Filter: ' + boqFilters.get(col.key) : 'Filter ' + col.title"
+                                        [attr.aria-label]="'Filter ' + col.title" [attr.aria-pressed]="boqFilters.has(col.key)"
+                                        (click)="boqFilterPopup.open($event, boqFilters, col.key, col.title)" (keypress)="$event.stopPropagation()">
+                                        <span class="bi bi-funnel-fill"></span>
+                                    </button>
+                                    <button type="button" class="col-pin" [class.active]="col.frozen" *ngIf="!col.rigid"
+                                        [title]="col.frozen ? 'Unfreeze column' : 'Freeze column'" (click)="toggleBoqColumnFreeze(col, $event)">
+                                        <span class="bi" [ngClass]="col.frozen ? 'bi-pin-angle-fill' : 'bi-pin-angle'"></span>
+                                    </button>
+                                    <span class="col-resizer" title="Drag to resize, double-click to fit the content"
+                                        (mousedown)="onBoqColResizeStart($event, col)" (click)="$event.stopPropagation()"
+                                        (dblclick)="$event.stopPropagation(); boqGrid.autoFit(col)"></span>
+                                </ng-container>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <!-- data-fa-i2svg: tells the Font Awesome script to skip the rows (it scans each one, very slow on large BOQs) -->
+                        <tr *ngFor="let item of OriginalBoqList; let i = index" data-fa-i2svg="" [class.HighlightedRow]="i === CurrentRowIndex"
+                            [class.is-selected]="item.isSelected" [class.is-hidden]="boqHidden.has(item)" (click)="selectRow($event, i)"><td class="num frozen" [style.left]="'var(--l-select)'"><input disabled #checkboxes class="form-check-input" type="checkbox" [checked]="item.isSelected"></td>
+                            <ng-container *ngFor="let col of boqGrid.columns; trackBy: boqGrid.track">
+                            <td *ngIf="col.key !== 'select'" [ngSwitch]="col.key" [attr.data-order]="boqSortValue(col.key, item)" [style.left]="boqGrid.leftVar(col)"
+                                [class.num]="col.numeric || col.locked" [class.frozen]="col.frozen"
+                                [class.frozen-last]="col.key === boqGrid.lastFrozenKey"
+                                [class.vo-items]="col.key === 'itemO' && item.isVO">
+                                <a *ngSwitchCase="'details'" class="cell-icon" title="Details" (click)="editOriginalBoqQty(DtlBoqModal,item)"><span class="bi bi-info-circle-fill"></span></a>
+                                <ng-container *ngSwitchCase="'rowNumber'">{{ item.rowNumber }}</ng-container>
+                                <ng-container *ngSwitchCase="'sectionO'">{{ item.sectionO }}</ng-container>
+                                <span *ngSwitchCase="'boqRefNumber'" [title]="item.boqRefNumber || ''">{{ item.boqRefNumber }}</span>
+                                <span *ngSwitchCase="'itemO'" [title]="item.itemO || ''">{{ item.itemO }}</span>
+                                <div *ngSwitchCase="'descriptionO'" class="boq-desc">{{ item.descriptionO }}</div>
+                                <ng-container *ngSwitchCase="'unitO'">{{ item.unitO }}</ng-container>
+                                <ng-container *ngSwitchCase="'billQtyO'">{{ item.billQtyO | number: '1.0-2' }}</ng-container>
+                                <ng-container *ngSwitchCase="'qtyO'">{{ item.qtyO | number: '1.0-2' }}</ng-container>
+                                <ng-container *ngSwitchCase="'scopeQtyO'">{{ item.scopeQtyO | number: '1.0-2' }}</ng-container>
+                                <a *ngSwitchCase="'edit'" class="cell-icon" title="Edit quantity" (click)="editOriginalBoqQty(editModal,item)"><span class="bi bi-pencil-square"></span></a>
+                                <ng-container *ngSwitchCase="'unitRateO'">{{ item.unitRateO | number: '1.0-2' }}</ng-container>
+                                <ng-container *ngSwitchCase="'total'">{{ (item.unitRateO * item.qtyO) | number: '1.0-0' }}</ng-container>
+                                <span *ngSwitchCase="'boqStatus'" class="st" [ngClass]="statusClass(item.boqStatus)" [hidden]="!item.boqStatus">{{ item.boqStatus }}</span>
+                                <input *ngSwitchCase="'comments'" type="text" class="comment-input" placeholder="Comment"
+                                    [(ngModel)]="item.obTradeDesc" (blur)="updateComment(item)" [title]="item.obTradeDesc || ''">
+                            </td>
+                            </ng-container>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="ap-empty" *ngIf="OriginalBoqList.length > 0 && boqHidden.size === OriginalBoqList.length">
+                    <p>No loaded BOQ item matches the column filters.</p>
+                    <button type="button" class="ap-btn" (click)="boqFilters.clearAll(); applyBoqFilters()">Clear column filters</button>
+                </div>
+                <div class="ap-empty" *ngIf="OriginalBoqList.length === 0 && !isSearching">
+                    <p>No BOQ items to show. Set a filter, then search.</p>
+                    <button type="button" class="ap-btn" (click)="openFilterDrawer()"><span class="bi bi-funnel"></span> Open filter</button>
                 </div>
             </div>
         </div>
 
-        <div class="row res-grid-row">
-            <div class="col-lg-12">
-                <app-boq-list-table #boqListTable (expandedChange)="scheduleBoqGridFit()" (selectBoqEvent)="onSelectBoqOnTable($event)" (selectAllBoqEvent)="onSelectAllBoqOnTable($event)" (editQtyEvent)="openQtyEditModal($event)" (editUnitPriceEvent)="openUnitPriceEditModal($event)"></app-boq-list-table>
-            </div>
+        <!-- Resources grid -->
+        <app-boq-list-table #boqListTable class="ap-res" [class.is-collapsed]="!boqListTable.expanded" (selectBoqEvent)="onSelectBoqOnTable($event)" (selectAllBoqEvent)="onSelectAllBoqOnTable($event)" (editQtyEvent)="openQtyEditModal($event)" (editUnitPriceEvent)="openUnitPriceEditModal($event)"></app-boq-list-table>
+    </div>
+
+    <button type="button" class="ap-to-top" #toTop title="Back to top" aria-label="Back to top" (click)="scrollToTop()">
+        <span class="bi bi-arrow-up"></span>
+    </button>
+
+    <app-column-filter #boqFilterPopup (changed)="applyBoqFilters()"></app-column-filter>
+
+    <div #boqDescTip class="boq-desc-tip" role="tooltip"></div>
+    <!-- one page-centred spinner for every action (moved to <body> at runtime) -->
+    <div #pageLoading class="page-loading" [class.show]="!!pageBusyText" role="status" aria-live="polite">
+        <div class="page-loading-box">
+            <span class="spinner-border"></span>
+            <span>{{ pageBusyText }}</span>
         </div>
     </div>
 
+    <!-- Assign Packages drawer -->
+    <fuse-drawer class="ap-drawer" fixed [mode]="'over'" [name]="'assignPackageDrawer'" [position]="'right'" #assignDrawer>
+        <div class="ap-drawer-body">
+            <div class="ap-drawer-head">
+                <h2>Assign Packages</h2>
+                <button type="button" class="ap-link" title="Close" (click)="assignDrawer.close()"><span class="bi bi-x-lg"></span></button>
+            </div>
+
+            <p class="ap-note" *ngIf="SelectedOriginalBoqList.length == 0 && SelectedBoqList.length == 0">Tick BOQ items in the grid first, then choose their package here.</p>
+            <p class="ap-note is-ready" *ngIf="SelectedOriginalBoqList.length > 0 || SelectedBoqList.length > 0">
+                <b>{{ SelectedOriginalBoqList.length | number }}</b> BOQ items and <b>{{ SelectedBoqList.length | number }}</b> resources selected
+            </p>
+
+            <mat-form-field class="full-width-field">
+                <mat-label>Package</mat-label>
+                <mat-select disableOptionCentering panelClass="customClass" [(ngModel)]="SelectedPackage" (selectionChange)="onPackageMatSelected($event)">
+                    <input matInput type="text" (keyup)="filterPackages($event)" (keydown)="$event.stopPropagation()" class="mat-filter" placeholder="Search packages">
+                    <mat-divider></mat-divider>
+                    <mat-option></mat-option>
+                    <mat-option *ngFor="let pitem of selectedPackages" [value]="pitem.idPkge">{{ pitem.pkgeName }}</mat-option>
+                </mat-select>
+            </mat-form-field>
+
+            <button type="button" class="ap-btn ap-btn-primary ap-btn-wide"
+                [disabled]="isAssigning || (SelectedOriginalBoqList.length == 0 && SelectedBoqList.length == 0) || !SelectedPackage"
+                (click)="AssignPackages()">Assign Package</button>
+
+            <div class="ap-group">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" id="flexSwitchCheckDefault" name="flexSwitchCheckDefault"
+                        [checked]="assignByBoqOnly == '1'" (change)="flexSwitchCheckDefaultChange($event)">
+                    <label class="form-check-label" for="flexSwitchCheckDefault">By BOQ item only</label>
+                </div>
+                <button type="button" class="ap-btn ap-btn-wide" [disabled]="!SelectedPackage || isValidatingExcel" (click)="validateExcelBeforeAssign()">
+                    <span class="bi bi-file-earmark-check"></span> Validate Excel</button>
+            </div>
+        </div>
+    </fuse-drawer>
 
     <!--BOQ Details Modal-->
     <ng-template #DtlBoqModal let-modal>

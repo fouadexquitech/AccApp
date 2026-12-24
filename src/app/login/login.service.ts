@@ -23,7 +23,13 @@ export class LoginService {
 
   constructor( private router: Router, private http: HttpClient) { 
       this.baseUrl = environment.baseApiUrl + "api/";
-      this.userSubject = new BehaviorSubject<User>(JSON.parse(localStorage.getItem('user')));
+      // earlier versions kept the user's password in the browser: remove it
+      const savedUser = JSON.parse(localStorage.getItem('user'));
+      if (savedUser && 'usrPwd' in savedUser) {
+        delete savedUser.usrPwd;
+        localStorage.setItem('user', JSON.stringify(savedUser));
+      }
+      this.userSubject = new BehaviorSubject<User>(savedUser);
       this.projectCurrencySubject = new BehaviorSubject<ProjectCurrency>(JSON.parse(localStorage.getItem('currency')));
       this.projectSubject = new BehaviorSubject<Project>(JSON.parse(localStorage.getItem('projectName')));
 

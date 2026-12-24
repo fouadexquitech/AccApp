@@ -3,7 +3,6 @@
     usrDesc: string = null;
     usrEmail: string = null;
     usrId: string = null;
-    usrPwd: string = null;
     token: string = null;
 
     // AH

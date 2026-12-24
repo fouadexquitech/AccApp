@@ -1,0 +1,9 @@
+<div #box class="cf" *ngIf="key" role="dialog" [attr.aria-label]="'Filter ' + title"
+     (keydown.escape)="close(true)" (keydown.enter)="close(true)">
+  <label class="cf-label" [attr.for]="'cf-' + key">{{ title }} contains</label>
+  <input #input class="cf-input" type="text" autocomplete="off" [id]="'cf-' + key" [value]="text" (input)="onText(input.value)">
+  <div class="cf-actions">
+    <button type="button" class="cf-btn" [disabled]="!text" (click)="clear()" (keydown.enter)="$event.stopPropagation()">Clear</button>
+    <button type="button" class="cf-btn cf-close" (click)="close(true)">Close</button>
+  </div>
+</div>

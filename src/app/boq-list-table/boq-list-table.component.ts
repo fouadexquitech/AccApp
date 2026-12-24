@@ -1,311 +1,128 @@
-import { Component, EventEmitter, Input, NgZone, OnInit, Output, ViewChild, ElementRef } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, EventEmitter, NgZone, OnDestroy, Output, ViewChild } from '@angular/core';
 import { MatSort } from '@angular/material/sort';
 import { MatTable, MatTableDataSource } from '@angular/material/table';
-import { noop as _noop } from 'lodash-es';
-
-/** A movable / resizable / freezable column of the resources grid. */
-export interface ResGridColumn {
-  key: string;
-  title: string;
-  width: number;
-  minWidth?: number;
-  numeric?: boolean;
-  grow?: boolean;      // takes the spare width of the row
-  frozen?: boolean;
-}
+import { ColumnFilters } from '../column-filter/column-filter.component';
+import { GridColumn, GridLayout, formatAmount, formatQty, longestText } from '../assign-package/grid-layout';
 
 @Component({
   selector: 'app-boq-list-table',
   templateUrl: './boq-list-table.component.html',
   styleUrls: ['./boq-list-table.component.css']
 })
-export class BoqListTableComponent implements OnInit {
+export class BoqListTableComponent implements AfterViewInit, OnDestroy {
   @Output() selectBoqEvent = new EventEmitter<any>();
   @Output() selectAllBoqEvent = new EventEmitter<any>();
   @Output() editQtyEvent = new EventEmitter<any>();
   @Output() editUnitPriceEvent = new EventEmitter<any>();
-  /** Expand / collapse of the resources panel (remembered per browser). The page re-splits the height (60/40 or 100/0). */
-  @Output() expandedChange = new EventEmitter<boolean>();
-  private readonly resExpandedKey = 'vd.assignPackage.resExpanded.v2';
-  expanded: boolean = this.readExpanded();
-
-  private readExpanded(): boolean {
-    try { return localStorage.getItem(this.resExpandedKey) !== '0'; } catch { return true; }   // expanded by default
-  }
-
-  toggleExpanded(): void {
-    this.expanded = !this.expanded;
-    try { localStorage.setItem(this.resExpandedKey, this.expanded ? '1' : '0'); } catch { /* ignore */ }
-    this.expandedChange.emit(this.expanded);
-    if (this.expanded) {
-      // sticky columns were measured while hidden → re-measure
-      setTimeout(() => this.matTable?.updateStickyColumnStyles());
-    }
-  }
-
-  /** Height (px) for the rows area of the panel, set by the page so both grids fit the window (DOM only, no change detection). */
-  setBodyHeight(height: number): void {
-    const sc = this.elRef.nativeElement.querySelector('app-scroll-container') as HTMLElement | null;
-    if (!sc) return;
-    const h = Math.max(100, Math.floor(height)) + 'px';
-    if (sc.style.height !== h) {
-      sc.style.height = h;
-      sc.style.maxHeight = 'none';
-      setTimeout(() => this.matTable?.updateStickyColumnStyles());
-    }
-  }
 
   ELEMENT_DATA: any[] = [];
+  /** rows of ELEMENT_DATA that match the column filter (all rows without a filter) */
+  rows: any[] = [];
+  readonly filters = new ColumnFilters();
 
   dataSource: MatTableDataSource<any>;
   limit: number = 0;
   start: number = 0;
   length: number = 50;
-  full: boolean = true;
   @ViewChild(MatSort) sort: MatSort;
   @ViewChild(MatTable) matTable: MatTable<any>;
   finalTotalPrice : number = 0;
 
-  // ===================== column layout (order / width / freeze), saved per browser =====================
-  private readonly resColsStorageKey = 'vd.assignPackage.resColumns.v1';
-  private readonly resDefaultColumns: ResGridColumn[] = [
-    { key: 'select',          title: '',                     width: 40,  frozen: true },
-    { key: 'boqItem',         title: 'BOQ',                  width: 112 },
-    { key: 'boqDiv',          title: 'Div',                  width: 52,  numeric: true },
-    { key: 'boqCtg',          title: 'Type',                 width: 52,  numeric: true },
-    { key: 'resDescription',  title: 'Resource Description', width: 220, minWidth: 120, grow: true },
-    { key: 'boqUnitMesure',   title: 'Unit',                 width: 58,  numeric: true },
-    { key: 'boqBillQty',      title: 'Bill Qty',             width: 104, numeric: true },
-    { key: 'boqQty',          title: 'Final Qty',            width: 104, numeric: true },
-    { key: 'boqScopeQty',     title: 'RFQ. Qty',             width: 124, numeric: true },
-    { key: 'boqUprice',       title: 'Unit Price',           width: 104, numeric: true },
-    { key: 'finalNetAmount',  title: 'Final Net Amount',     width: 150, numeric: true },
-    { key: 'totalUnitPrice',  title: 'Total Unit Price',     width: 104, numeric: true },
-    { key: 'assignedPackage', title: 'Assigned Package',     width: 140 },
-    { key: 'boqWBS',          title: 'WBS',                  width: 96,  numeric: true },
-  ];
-  resColumns: ResGridColumn[] = this.loadResColumns();
-  displayedColumns: string[] = this.resColumns.map(c => c.key);
-  resTableWidth = 0;
-  resDragColIndex = -1;
-  resDragOverIndex = -1;
+  // ===================== column layout (see grid-layout.ts) =====================
+  readonly grid = new GridLayout('vd.assignPackage.resColumns.v2', [
+    { key: 'select',          title: '',                     min: 34, rigid: true, locked: true, frozen: true },
+    { key: 'boqItem',         title: 'BOQ' },
+    { key: 'boqDiv',          title: 'Div',                  numeric: true },
+    { key: 'boqCtg',          title: 'Type',                 numeric: true },
+    { key: 'resDescription',  title: 'Resource Description', filter: true, share: 20, min: 180 },
+    { key: 'boqUnitMesure',   title: 'Unit',                 numeric: true },
+    { key: 'boqBillQty',      title: 'Bill Qty',             numeric: true },
+    { key: 'boqQty',          title: 'Final Qty',            numeric: true },
+    { key: 'boqScopeQty',     title: 'RFQ. Qty',             numeric: true },
+    { key: 'boqUprice',       title: 'Unit Price',           numeric: true },
+    { key: 'finalNetAmount',  title: 'Final Net Amount',     numeric: true },
+    { key: 'totalUnitPrice',  title: 'Total Unit Price',     numeric: true },
+    { key: 'assignedPackage', title: 'Assigned Package',     numeric: true },
+    { key: 'boqWBS',          title: 'WBS',                  numeric: true },
+  ], (c, full) => this.fitWidth(c, full), () => this.elRef.nativeElement);
+  displayedColumns: string[] = this.grid.columns.map(c => c.key);
+  private resizeObserver: any = null;
+  @ViewChild('more') more: ElementRef<HTMLElement>;
+  private moreObserver: IntersectionObserver;
 
-  constructor(private ngZone: NgZone, private elRef: ElementRef<HTMLElement>) {
-    this.recalcResLayout();
+  constructor(private ngZone: NgZone, private elRef: ElementRef<HTMLElement>) { }
+
+  ngAfterViewInit(): void {
+    const box = this.elRef.nativeElement.querySelector('.res-body');
+    this.ngZone.runOutsideAngular(() => {
+      this.resizeObserver = new (window as any).ResizeObserver(() => {
+        this.grid.setAvailable(box.clientWidth);
+        this.matTable?.updateStickyColumnStyles();
+      });
+      this.resizeObserver.observe(box);
+      this.moreObserver = new IntersectionObserver(
+        entries => { if (entries.some(e => e.isIntersecting)) this.ngZone.run(() => this.loadMore()); },
+        { root: this.elRef.nativeElement.closest('.ap-shell'), rootMargin: '0px 0px 600px 0px' });
+      this.moreObserver.observe(this.more.nativeElement);
+    });
   }
 
-  ngOnInit() { }
+  ngOnDestroy(): void { this.resizeObserver?.disconnect(); this.moreObserver?.disconnect(); }
 
-  private loadResColumns(): ResGridColumn[] {
-    const defaults = this.resDefaultColumns.map(c => ({ ...c }));
-    try {
-      const saved = JSON.parse(localStorage.getItem(this.resColsStorageKey) || 'null');
-      if (!Array.isArray(saved)) return defaults;
-      const result: ResGridColumn[] = [];
-      saved.forEach((s: any) => {
-        const def = defaults.find(d => d.key === s?.key);
-        if (def && result.indexOf(def) < 0) {
-          if (typeof s.width === 'number' && s.width > 0) def.width = Math.max(def.minWidth || 36, Math.round(s.width));
-          def.frozen = def.key === 'select' ? true : !!s.frozen;
-          result.push(def);
-        }
-      });
-      defaults.forEach(d => { if (result.indexOf(d) < 0) result.push(d); });
-      return this.orderResColumns(result);
-    } catch {
-      return defaults;
+  private cellText(key: string, item: any): string {
+    switch (key) {
+      case 'boqBillQty': case 'boqQty': case 'boqScopeQty': case 'boqUprice': case 'totalUnitPrice': return formatQty(item[key]);
+      case 'finalNetAmount': return formatAmount(item.boqQty * item.boqUprice);
+      default: return String(item[key] ?? '');
     }
   }
 
-  private saveResColumns(): void {
-    try {
-      localStorage.setItem(this.resColsStorageKey,
-        JSON.stringify(this.resColumns.map(c => ({ key: c.key, width: c.width, frozen: !!c.frozen }))));
-    } catch { /* storage unavailable */ }
+  /** Smallest width that shows the header and the longest value of the column. */
+  private fitWidth(col: GridColumn, full = false): number {
+    if (col.rigid) return col.min;
+    const family = getComputedStyle(this.elRef.nativeElement).fontFamily;
+    const head = longestText([col.title], `600 12px ${family}`) + (col.filter ? 40 : 0);
+    const values = this.ELEMENT_DATA.map(x => this.cellText(col.key, x));
+    const icon = col.key === 'boqScopeQty' || (col.key === 'boqUprice' && this.ELEMENT_DATA.some(x => this.canEditPrice(x))) ? 26 : 0;
+    const text = longestText(values, `${col.key === 'boqItem' ? 700 : 400} 12.5px ${family}`) + icon;
+    // long package names are shortened (full name on hover), so they do not force the grid to scroll sideways
+    const max = col.key === 'assignedPackage' && !full ? 170 : 600;
+    return Math.min(max, Math.ceil(Math.max(head, text)) + 18);
   }
 
-  /** select first, then frozen columns, then the rest (sticky columns must be contiguous on the left) */
-  private orderResColumns(cols: ResGridColumn[]): ResGridColumn[] {
-    const select = cols.filter(c => c.key === 'select');
-    const rest = cols.filter(c => c.key !== 'select');
-    return [...select, ...rest.filter(c => c.frozen), ...rest.filter(c => !c.frozen)];
-  }
-
-  private recalcResLayout(): void {
-    this.resTableWidth = this.resColumns.reduce((s, c) => s + c.width, 0);
-  }
-
-  get lastFrozenResKey(): string {
-    const frozen = this.resColumns.filter(c => c.key === 'select' || c.frozen);
-    return frozen.length ? frozen[frozen.length - 1].key : '';
-  }
-
-  trackResCol(_: number, col: ResGridColumn): string { return col.key; }
-
-  resFlex(col: ResGridColumn): string {
-    return (col.grow ? '1 0 ' : '0 0 ') + col.width + 'px';
-  }
-
-  private applyResColumnChange(mutate: () => void): void {
-    mutate();
-    this.resColumns = this.orderResColumns(this.resColumns);
-    this.displayedColumns = this.resColumns.map(c => c.key);
-    this.recalcResLayout();
-    this.saveResColumns();
+  private refreshColumns(): void {
+    this.displayedColumns = this.grid.columns.map(c => c.key);
     setTimeout(() => this.matTable?.updateStickyColumnStyles());
   }
-
-  toggleResColumnFreeze(col: ResGridColumn, event: Event): void {
-    event.stopPropagation();
+  toggleFreeze(col: GridColumn): void { this.grid.toggleFreeze(col); this.refreshColumns(); }
+  resetColumns(): void { this.grid.reset(); this.refreshColumns(); }
+  autoFit(col: GridColumn): void { this.grid.autoFit(col); this.refreshColumns(); }
+  onColDrop(event: DragEvent, index: number): void {
     event.preventDefault();
-    this.applyResColumnChange(() => { col.frozen = !col.frozen; });
+    this.grid.move(this.grid.dragFrom, index);
+    this.grid.endDrag();
+    this.refreshColumns();
+  }
+  onResizeStart(event: MouseEvent, col: GridColumn): void {
+    this.ngZone.runOutsideAngular(() => this.grid.startResize(event, col, () => this.matTable?.updateStickyColumnStyles()));
   }
 
-  resetResColumns(): void {
-    this.applyResColumnChange(() => { this.resColumns = this.resDefaultColumns.map(c => ({ ...c })); });
+  canEditPrice(item: any): boolean {
+    return item.boqInsertedFromVendan == 1 || (item.boqVoSeq > 0 && item.isExternal);
   }
 
-  onResColDragStart(event: DragEvent, index: number): void {
-    const target = event.target as HTMLElement;
-    if (this.resColumns[index]?.key === 'select' || target?.closest?.('.col-resizer, .col-pin')) { event.preventDefault(); return; }
-    this.resDragColIndex = index;
-    if (event.dataTransfer) {
-      event.dataTransfer.setData('text/plain', String(index));
-      event.dataTransfer.effectAllowed = 'move';
-    }
+  // ---------- expand / collapse (remembered per browser) ----------
+  private readonly expandedKey = 'vd.assignPackage.resExpanded.v2';
+  expanded: boolean = this.readExpanded();
+
+  private readExpanded(): boolean {
+    try { return localStorage.getItem(this.expandedKey) !== '0'; } catch { return true; }
   }
 
-  // ---------- Excel-like AutoFit (double-click the right border of a header) ----------
-  private resMeasureCtx: CanvasRenderingContext2D | null = null;
-  private readonly resFmt2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-  private readonly resFmt0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-
-  private resTextWidth(text: string, font: string): number {
-    if (!this.resMeasureCtx) this.resMeasureCtx = document.createElement('canvas').getContext('2d');
-    if (!this.resMeasureCtx || !text) return 0;
-    this.resMeasureCtx.font = font;
-    return this.resMeasureCtx.measureText(text).width;
+  toggleExpanded(): void {
+    this.expanded = !this.expanded;
+    try { localStorage.setItem(this.expandedKey, this.expanded ? '1' : '0'); } catch { /* storage unavailable */ }
   }
-
-  private resCellText(key: string, item: any): string {
-    const n2 = (v: any) => (v === null || v === undefined || v === '') ? '' : this.resFmt2.format(+v);
-    switch (key) {
-      case 'boqItem':         return item.boqItem || '';
-      case 'boqDiv':          return item.boqDiv || '';
-      case 'boqCtg':          return item.boqCtg || '';
-      case 'resDescription':  return item.resDescription || '';
-      case 'boqUnitMesure':   return item.boqUnitMesure || '';
-      case 'boqBillQty':      return n2(item.boqBillQty);
-      case 'boqQty':          return n2(item.boqQty);
-      case 'boqScopeQty':     return n2(item.boqScopeQty);
-      case 'boqUprice':       return n2(item.boqUprice);
-      case 'finalNetAmount':  return this.resFmt0.format((+item.boqQty || 0) * (+item.boqUprice || 0));
-      case 'totalUnitPrice':  return n2(item.totalUnitPrice);
-      case 'assignedPackage': return item.assignedPackage || '';
-      case 'boqWBS':          return item.boqWBS || '';
-      default:                return '';
-    }
-  }
-
-  /** Smallest width showing the header and the longest value (all rows); fonts/paddings read from the rendered grid. */
-  private resFitWidth(col: ResGridColumn): number {
-    const host = this.elRef.nativeElement;
-    const family = 'Roboto, "Helvetica Neue", Arial, sans-serif';
-    const metrics = (el: Element | null, font: string, pad: number) => {
-      if (!el) return { font, pad };
-      const s = getComputedStyle(el);
-      const px = (v: string) => parseFloat(v) || 0;
-      return { font: `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`,
-               pad: px(s.paddingLeft) + px(s.paddingRight) + px(s.borderLeftWidth) + px(s.borderRightWidth) };
-    };
-    const head = metrics(host.querySelector(`.mat-header-cell.mat-column-${col.key}`), `normal 600 11.5px ${family}`, 20);
-    const cell = metrics(host.querySelector(`.mat-cell.mat-column-${col.key}`), `normal 400 12px ${family}`, 16);
-
-    let headTitle = col.title;
-    if (col.key === 'finalNetAmount') headTitle += ` (${this.resFmt0.format(this.finalTotalPrice || 0)})`;
-    const headW = this.resTextWidth(headTitle, head.font) + head.pad;
-
-    let contentW = col.key === 'select' ? 16 : 0;
-    const iconW = 26;                                   // " " + edit icon button
-    for (const item of this.ELEMENT_DATA || []) {
-      let w = this.resTextWidth(this.resCellText(col.key, item), cell.font);
-      if (col.key === 'boqScopeQty' && item.isSelected) w += iconW;
-      if (col.key === 'boqUprice' && (item.boqInsertedFromVendan == 1 || (item.boqVoSeq > 0 && item.isExternal))) w += iconW;
-      if (w > contentW) contentW = w;
-    }
-    if (col.key === 'finalNetAmount') {                  // footer shows the total in bold
-      const bold = cell.font.replace(/^(\S+ )?(\S+ )/, '$1700 ');
-      contentW = Math.max(contentW, this.resTextWidth(this.resFmt0.format(this.finalTotalPrice || 0), bold));
-    }
-    const w = Math.ceil(Math.max(headW, contentW + cell.pad)) + 2;
-    return Math.min(800, Math.max(24, w));
-  }
-
-  autoFitResColumn(col: ResGridColumn, event?: Event): void {
-    event?.stopPropagation();
-    event?.preventDefault();
-    if (col.key === 'select') return;
-    this.applyResColumnChange(() => { col.width = this.resFitWidth(col); });
-  }
-
-  onResColDragOver(event: DragEvent, index: number): void {
-    if (this.resDragColIndex < 0 || this.resColumns[index]?.key === 'select') return;
-    event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-    if (this.resDragOverIndex !== index) this.resDragOverIndex = index;
-  }
-
-  onResColDrop(event: DragEvent, index: number): void {
-    event.preventDefault();
-    const from = this.resDragColIndex;
-    this.resDragColIndex = -1;
-    this.resDragOverIndex = -1;
-    if (from < 0 || from === index || this.resColumns[index]?.key === 'select') return;
-    this.applyResColumnChange(() => {
-      const cols = [...this.resColumns];
-      const target = cols[index];
-      const [moved] = cols.splice(from, 1);
-      moved.frozen = !!target?.frozen;           // dropped into the frozen block → becomes frozen
-      cols.splice(index, 0, moved);
-      this.resColumns = cols;
-    });
-  }
-
-  onResColDragEnd(): void {
-    this.resDragColIndex = -1;
-    this.resDragOverIndex = -1;
-  }
-
-  onResColResizeStart(event: MouseEvent, col: ResGridColumn): void {
-    event.preventDefault();
-    event.stopPropagation();
-    const host = this.elRef.nativeElement;
-    const cells = Array.from(host.querySelectorAll<HTMLElement>('.mat-column-' + col.key));
-    const table = host.querySelector<HTMLElement>('mat-table');
-    const startX = event.clientX;
-    const startW = col.width;
-    const otherW = this.resTableWidth - col.width;
-    const min = col.minWidth || 36;
-    const widthAt = (x: number) => Math.max(min, Math.round(startW + x - startX));
-    const flexAt = (w: number) => (col.grow ? '1 0 ' : '0 0 ') + w + 'px';
-    document.body.classList.add('col-resizing');
-    this.ngZone.runOutsideAngular(() => {
-      const move = (e: MouseEvent) => {
-        const f = flexAt(widthAt(e.clientX));
-        cells.forEach(c => c.style.flex = f);
-        if (table) table.style.minWidth = (otherW + widthAt(e.clientX)) + 'px';
-      };
-      const up = (e: MouseEvent) => {
-        document.removeEventListener('mousemove', move);
-        document.removeEventListener('mouseup', up);
-        document.body.classList.remove('col-resizing');
-        this.ngZone.run(() => this.applyResColumnChange(() => { col.width = widthAt(e.clientX); }));
-      };
-      document.addEventListener('mousemove', move);
-      document.addEventListener('mouseup', up);
-    });
-  }
-  // =================== end column layout ===================
 
   public setData(arr : any[])
   {   
@@ -315,7 +132,8 @@ export class BoqListTableComponent implements OnInit {
       
       this.limit = this.ELEMENT_DATA.length;
       
-      this.getData(false);
+      this.applyFilters();
+      this.grid.refit();   // column widths follow the new content
   }
 
   public setFinalTotalPrice(newVal : number)
@@ -337,46 +155,39 @@ export class BoqListTableComponent implements OnInit {
      });
   }
 
-  handleScroll = (scrolled: boolean) => {
-    
-    if (scrolled && this.limit > 0) {
-      this.start += this.length;
-    }
+  /** Rows are only left out of the view: their selection and the total do not change. */
+  applyFilters(): void {
+    this.rows = this.filters.active ? this.ELEMENT_DATA.filter(x => this.filters.matches(x)) : this.ELEMENT_DATA;
+    this.start = 0;
+    this.getData(false);
+    if (this.moreObserver) this.watchMore();
+  }
 
-    scrolled ? this.getData(true) : _noop();
-  };
-  hasMore = () => !this.dataSource || this.dataSource.data.length < this.limit;
+  /** Show the next block of rows (all rows are reachable by scrolling the page). */
+  private loadMore(): void {
+    if (!this.dataSource || this.dataSource.data.length >= this.rows.length) return;
+    this.start += this.length;
+    this.getData(true);
+    this.watchMore();
+  }
+
+  /** The marker may still be in view after a short block: observe it again to get a new event. */
+  private watchMore(): void {
+    this.moreObserver.unobserve(this.more.nativeElement);
+    setTimeout(() => this.moreObserver.observe(this.more.nativeElement));
+  }
 
   getData(fromScroll : boolean) {
-
-    let data: any[] = [];
-    if(fromScroll)
-    {
-      data = this.dataSource
-      ? [
-          ...this.dataSource.data,
-          ...this.ELEMENT_DATA.slice(this.start, this.start + this.length),
-        ]
-      : this.ELEMENT_DATA.slice(this.start, this.start + this.length);
-    }
-    else
-    {
-      data = this.ELEMENT_DATA.slice(this.start, this.start + this.length);
-    }
-
-    if(this.ELEMENT_DATA.length == 0)
-    {
-      data = [];
-    }
+    const next = this.rows.slice(this.start, this.start + this.length);
+    const data = fromScroll && this.dataSource ? [...this.dataSource.data, ...next] : next;
 
     this.dataSource = new MatTableDataSource(data);
     this.dataSource.sort = this.sort;
   }
 
 
-  OnBoqChecked(event : any, index : number)
+  OnBoqChecked(event : any, selectedBoqRow : any)
   {
-    let selectedBoqRow = this.ELEMENT_DATA[index];
     
     selectedBoqRow.isSelected = event.target.checked;
 
@@ -402,29 +213,17 @@ export class BoqListTableComponent implements OnInit {
   {
      let checkbox = event.target as HTMLInputElement;
      
-     this.ELEMENT_DATA.forEach(el=>{
+     // with a column filter on, only the visible rows change
+     this.rows.forEach(el=>{
       el.isSelected = checkbox.checked;
      });
-    
-     if(checkbox.checked)
-       this.selectAllBoqEvent.emit({boqItems : this.ELEMENT_DATA});  
-     else
-       this.selectAllBoqEvent.emit({boqItems : []});
 
-     console.log("checkedallll")
+     this.selectAllBoqEvent.emit({boqItems : this.ELEMENT_DATA.filter(x => x.isSelected)});
   }
 
   get allChecked()
   {
-      let checked : number= 0;
-      this.ELEMENT_DATA.forEach(el=>{
-          if(el.isSelected)
-          {
-            checked++;
-          }
-       });
-
-       return this.ELEMENT_DATA.length == checked;
+      return this.rows.length > 0 && this.rows.every(x => x.isSelected);
   }
 
   getItemCssClass(item: any): string {

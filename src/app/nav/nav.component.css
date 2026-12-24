@@ -24,3 +24,22 @@
   max-width: 180px;
   display: inline-block;
 }
+
+/* AI Agent icon, next to Setup */
+.ai-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin: 7px 0 0 6px;
+  padding: 0 8px !important;
+  border: 0;
+  border-radius: 6px;
+  background: #e6f2f1;
+  color: #08706f !important;
+}
+.ai-nav:hover, .ai-nav.open { background: #08706f; color: #fff !important; }
+.ai-nav:focus-visible { outline: 2px solid #08706f; outline-offset: 1px; }
+.ai-nav-label { white-space: nowrap; }
+/* narrow menu: icon only, so the menu stays on one line */
+@media (min-width: 992px) and (max-width: 1199px) { .ai-nav-label { display: none; } }

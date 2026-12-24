@@ -1,12 +1,6 @@
 export class Country {
     public dbSeq : number = 0;
-    public byte : number = 0;
     public dbLocation : string = null;
-    public dbServer : string = null;
-    public dbUserId : string = null;
-    public dbPass : string = null;
-    public dbName : string = null;
-    public dbDescription : string = null;
 }
 
 export class Project 

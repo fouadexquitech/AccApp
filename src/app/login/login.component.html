@@ -1,86 +1,83 @@
-﻿<section>
-    <div class="container py-5">
-      <div class="row d-flex justify-content-center align-items-center">
-        <div class="col col-xl-4">
-          <div class="card" style="border-radius: 1rem;">
-            <div class="row g-0">
-              <!-- <div class="col-md-6 col-lg-5 d-none d-md-block">
-                <img
-                  src="assets/img/img2.jpg"
-                  alt="login form"
-                  class="img-responsive img-fluid" style="border-radius: 0 0 0 0; min-height: 100%;"
-                />
-              </div> -->
-              <div class="col-md-12 d-flex align-items-center">
-                <div class="card-body p-4 text-black">
-                    
-        <form [formGroup]="form" (ngSubmit)="onSubmit()">
-            <div class="d-flex align-items-center">
-                
-                <img src="assets/img/acc_logo.png">
-              </div>
+﻿<div class="lg-page">
 
-            <div class="form-outline mb-4">
-              <label for="country">Country</label>
-              <select formControlName="country" class="form-select" [ngClass]="{ 'is-invalid': submitted && f.country.errors }"
-                *ngIf="countries" (change)="getProjects($event)">
-            
-                <option *ngFor="let country of countries" [value]="country.dbSeq">{{ country.dbLocation }}
-                </option>
-              </select>
-              <div *ngIf="submitted && f.country.errors" class="invalid-feedback">
-                <div *ngIf="f.country.errors.required">Country is required</div>
-              </div>
-            </div>
-
-            <div class="form-outline mb-4">
-              <label for="project">Project</label>
-              <select formControlName="project" class="form-select" [ngClass]="{ 'is-invalid': submitted && f.project.errors }">
-                
-                <option *ngFor="let project of projects" [ngValue]="project.seq">{{ project.prjCostDatabase }}
-                </option>
-              </select>
-              <div *ngIf="submitted && f.project.errors" class="invalid-feedback">
-                <div *ngIf="f.project.errors.required">Project is required</div>
-              </div>
-            </div>
-
-            <div class="form-outline mb-4">
-                <label for="username">Username</label>
-                <input type="text" formControlName="username" class="form-control" [ngClass]="{ 'is-invalid': submitted && f.username.errors }" />
-                <div *ngIf="submitted && f.username.errors" class="invalid-feedback">
-                    <div *ngIf="f.username.errors.required">Username is required</div>
-                </div>
-            </div>
-            <div class="form-outline mb-4">
-                <label for="password">Password</label>
-                
-                <div class="input-group mb-3">
-                    <input [type]="fieldTextType ? 'text' : 'password'" formControlName="password" class="form-control" [ngClass]="{ 'is-invalid': submitted && f.password.errors }" />
-                    <div class="input-group-append">
-                      <button class="btn btn-light " type="button" id="basic-addon2" (click)="toggleFieldTextType()">
-                        <span *ngIf="fieldTextType"><i class="fa fa-eye"></i></span>
-                        <span *ngIf="!fieldTextType"><i class="fa fa-eye-slash" ></i></span>
-                    </button>
-                    </div>
-                  </div>
-                <div *ngIf="submitted && f.password.errors" class="invalid-feedback">
-                    <div *ngIf="f.password.errors.required">Password is required</div>
-                </div>
-            </div>
-            <div class="d-grid gap-2">
-                <button [disabled]="loading" class="btn btn-primary">                   
-                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true" *ngIf="loading"></span>
-                    <span *ngIf="loading">Logging in...</span>
-                    <span *ngIf="!loading">Login</span>
-                </button>
-            </div>
-        </form>
+  <!-- left: picture and logo -->
+  <aside class="lg-brand">
+    <img class="lg-logo" src="assets/img/acc-login-logo.png" alt="ACC - Arabian Construction Co.">
+    <div class="lg-brand-text">
+      <h1>ACC-Vendan</h1>
+      <p>Integrated platform for packages, supplier quotations, price comparison and supplier assignment.</p>
     </div>
+  </aside>
+
+  <!-- right: login -->
+  <main class="lg-side">
+    <div class="lg-box">
+      <h2>Welcome back</h2>
+      <p class="lg-sub">Sign in to Arabian Construction Company</p>
+
+      <form class="lg-card" [formGroup]="form" (ngSubmit)="onSubmit()">
+
+        <div class="lg-field">
+          <label for="country">Country</label>
+          <div class="lg-select" [class.is-loading]="loadingCountries">
+            <select id="country" formControlName="country" class="form-select" [ngClass]="{ 'is-invalid': submitted && f.country.errors }"
+              [attr.disabled]="loadingCountries ? '' : null" [attr.aria-busy]="loadingCountries" (change)="getProjects()">
+              <option value="" disabled>{{ loadingCountries ? 'Loading countries...' : 'Select country' }}</option>
+              <option *ngFor="let country of countries" [value]="country.dbSeq">{{ country.dbLocation }}</option>
+            </select>
+            <span class="lg-spin" *ngIf="loadingCountries" aria-hidden="true"></span>
+          </div>
+          <div *ngIf="countriesFailed" class="lg-msg" role="alert">
+            Countries could not be loaded.
+            <button type="button" (click)="getProjectCountries()">Try again</button>
+          </div>
+          <div *ngIf="submitted && f.country.errors?.required && !countriesFailed" class="lg-msg">Country is required</div>
+        </div>
+
+        <div class="lg-field">
+          <label for="project">Project</label>
+          <div class="lg-select" [class.is-loading]="loadingProjects">
+            <select id="project" formControlName="project" class="form-select" [ngClass]="{ 'is-invalid': submitted && f.project.errors }"
+              [attr.disabled]="loadingProjects || !f.country.value ? '' : null" [attr.aria-busy]="loadingProjects">
+              <option value="" disabled>{{ projectPlaceholder }}</option>
+              <option *ngFor="let project of projects" [ngValue]="project.seq">{{ project.prjCostDatabase }}</option>
+            </select>
+            <span class="lg-spin" *ngIf="loadingProjects" aria-hidden="true"></span>
+          </div>
+          <div *ngIf="projectsFailed" class="lg-msg" role="alert">
+            Projects of this country could not be loaded.
+            <button type="button" (click)="getProjects()">Try again</button>
+          </div>
+          <div *ngIf="submitted && f.project.errors?.required && !projectsFailed" class="lg-msg">Project is required</div>
+        </div>
+
+        <div class="lg-field">
+          <label for="username">User name</label>
+          <input id="username" type="text" formControlName="username" class="form-control" autocomplete="username"
+            [ngClass]="{ 'is-invalid': submitted && f.username.errors }" />
+          <div *ngIf="submitted && f.username.errors?.required" class="lg-msg">User name is required</div>
+        </div>
+
+        <div class="lg-field">
+          <label for="password">Password</label>
+          <div class="lg-pwd">
+            <input id="password" [type]="fieldTextType ? 'text' : 'password'" formControlName="password" class="form-control"
+              autocomplete="current-password" [ngClass]="{ 'is-invalid': submitted && f.password.errors }" />
+            <button class="lg-eye" type="button" (click)="toggleFieldTextType()"
+              [attr.aria-label]="fieldTextType ? 'Hide password' : 'Show password'">
+              <i class="fa" [ngClass]="fieldTextType ? 'fa-eye' : 'fa-eye-slash'"></i>
+            </button>
+          </div>
+          <div *ngIf="submitted && f.password.errors?.required" class="lg-msg">Password is required</div>
+        </div>
+
+        <button type="submit" class="lg-btn" [disabled]="loading">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true" *ngIf="loading"></span>
+          {{ loading ? 'Logging in...' : 'Login' }}
+        </button>
+      </form>
+
+      <p class="lg-foot">Arabian Construction Co. &copy; {{ year }} &mdash; ACC-Vendan</p>
+    </div>
+  </main>
 </div>
-</div>
-</div>
-</div>
-</div>
-</div>
-</section>

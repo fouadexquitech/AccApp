@@ -1,17 +1,3 @@
-<div *ngIf="isClearedActive"
-    style="top: 150px; position: fixed; right : 5px;"
-    (mouseover)="assignPackageFilter.toggle()">
-    <i class="fa fa-search fa-beat text-danger fa-2x" style="--fa-beat-scale: 2.0;" ></i>
-    
-</div>
-
-<div *ngIf="!isClearedActive"
-    style="top: 150px; position: fixed; right : 5px;"
-    (mouseover)="assignPackageFilter.toggle()">
-    <i class="fa fa-search fa-beat text-success fa-2x" style="--fa-beat-scale: 2.0;" ></i>
-    
-</div>
-
 <fuse-drawer style="transition: all 1s ease-in-out; max-width: 600px !important;
 width: 600px !important; min-width: 0px !important;" fixed 
 [mode]="'over'" [name]="'assignPackageFilter'" 

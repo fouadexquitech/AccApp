@@ -1,6 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { LoginService } from '../login/login.service';
 import { User } from '../_models';
+import { AiAgentService } from '../ai-agent/ai-agent.service';
 
 @Component({
   selector: 'app-nav',
@@ -11,7 +12,7 @@ import { User } from '../_models';
 export class NavComponent implements OnInit {
   public user : User;
 
-  constructor(private loginService: LoginService) { 
+  constructor(private loginService: LoginService, public aiAgent: AiAgentService) { 
     this.loginService.user.subscribe(x => this.user = x);
   }
 

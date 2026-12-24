@@ -45,6 +45,15 @@
             <i class="fas fa-tools"></i> WBS</a></li>
         </ul>
       </li>
+      <li class="nav-item">
+        <button type="button" class="nav-link ai-nav" [class.open]="aiAgent.isOpen" (click)="aiAgent.toggle()"
+          title="AI Agent" aria-label="AI Agent" [attr.aria-expanded]="aiAgent.isOpen">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path fill="currentColor" d="M12 2l1.9 4.6L18.5 8.5l-4.6 1.9L12 15l-1.9-4.6L5.5 8.5l4.6-1.9L12 2zm6 11l1 2.4 2.4 1-2.4 1L18 20l-1-2.6-2.4-1 2.4-1L18 13zM6 14l.8 1.9 1.9.8-1.9.8L6 19.4l-.8-1.9-1.9-.8 1.9-.8L6 14z"/>
+          </svg>
+          <span class="ai-nav-label">AI Agent</span>
+        </button>
+      </li>
     </ul>
 
     <!-- ── Right: user + project ── -->

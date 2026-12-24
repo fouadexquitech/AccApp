@@ -7,7 +7,7 @@ import { User } from '../_models';
 import { AiAgentAction, AiAgentService, AiChatMessage, AiChatPageContext } from './ai-agent.service';
 
 /**
- * AI Vendan Agent – floating chat bot shown on every authenticated page.
+ * AI Vendan Agent – chat panel on every authenticated page, opened from the icon in the main menu (app-nav).
  * Read-only assistant: answers questions on packages / suppliers / revisions,
  * explains comparison sheets and offers navigation buttons.
  */
@@ -46,6 +46,7 @@ export class AiAgentComponent implements OnInit, OnDestroy, AfterViewChecked {
       this.user = u;
     }));
 
+    this.subs.push(this.agent.toggled.subscribe(open => { if (open) this.onOpened(); }));
     this.updatePageContext();
     this.subs.push(this.router.events
       .pipe(filter(e => e instanceof NavigationEnd))
@@ -67,13 +68,12 @@ export class AiAgentComponent implements OnInit, OnDestroy, AfterViewChecked {
 
   // ---------------------------------------------------------------- UI
 
-  toggle(): void {
-    this.agent.isOpen = !this.agent.isOpen;
-    if (this.agent.isOpen) {
-      this.updatePageContext();
-      this.shouldScroll = true;
-      setTimeout(() => this.inputBox?.nativeElement.focus(), 50);
-    }
+  toggle(): void { this.agent.toggle(); }
+
+  private onOpened(): void {
+    this.updatePageContext();
+    this.shouldScroll = true;
+    setTimeout(() => this.inputBox?.nativeElement.focus(), 50);
   }
 
   newChat(): void {
